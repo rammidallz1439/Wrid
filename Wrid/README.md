@@ -1,67 +1,70 @@
 # Wrid — Writing Studio
 
-Wrid is a local-first desktop writing application prototype built with Java 25, JavaFX and Gradle.
+Version: 0.2.0
 
-## Included in this project
-
-- Create and open `.wrid` book projects
-- Book metadata: title, author and copyright text
-- Chapter creation and chapter navigation
-- Manuscript editor with word count
-- Local autosave and explicit Save (`Ctrl+S`)
-- Generated title, copyright and contents page previews
-- Light and dark themes
-- Plain-text manuscript export
-- Windows packaging task using `jpackage`
-
-## Important scope note
-
-This is a functional starter/MVP, not yet a complete production publishing suite. Rich-text styling, spell-checking, grammar-checking, EPUB/DOCX/PDF book layout, robust version history, backup management and extensive automated tests remain future milestones. The generated front-matter pages are currently previews and are not yet independently editable or included in a print-layout export.
+Wrid is a JavaFX desktop writing application. This project is configured for Java 25 and Gradle 9.9.3.
 
 ## Requirements
 
-- JDK 25 (a full JDK, not only a JRE)
-- Gradle 8.14+ or 9.x, or Eclipse Buildship
-- Internet access on first build so Gradle can download dependencies
-- Eclipse IDE with Buildship / Gradle support (optional)
+- Windows 10/11 (the supplied Eclipse project can also be opened on other desktop OSes)
+- JDK 25
+- Eclipse IDE with Buildship / Gradle support, or a terminal
 
 ## Open in Eclipse
 
-1. Extract the `Wrid` folder somewhere convenient.
-2. In Eclipse choose **File → Import → Gradle → Existing Gradle Project**.
-3. Select the extracted `Wrid` folder and finish the import.
-4. Confirm Eclipse is using JDK 25: **Window → Preferences → Java → Installed JREs**.
-5. Right-click the project → **Gradle → Refresh Gradle Project**.
-6. Open the Gradle Tasks view and run **application → run**, or use a terminal in the project folder:
+1. Extract the ZIP to a normal development folder.
+2. In Eclipse, choose **File → Import → Gradle → Existing Gradle Project**.
+3. Select the extracted `Wrid` project root (the folder containing `settings.gradle.kts`).
+4. Set the Gradle JVM to JDK 25 in **Window → Preferences → Gradle**.
+5. Finish the import and allow Gradle to synchronize.
+6. Open the Gradle Tasks view and run **application → run**.
 
-   ```powershell
-   gradle run
-   ```
+Do not use **Run As → Java Application** for this JavaFX application. The Gradle `run` task supplies the JavaFX modules, including `javafx.web` used by the rich-text editor.
 
-If you have a Gradle wrapper installed/generated for the project, you can use `gradlew run` instead.
+## Run from PowerShell
 
-## Build a Windows installer (.exe)
+Open PowerShell in the folder containing `gradlew.bat` and run:
 
-1. Install a full JDK 25 and make sure `java` and `jpackage` are on `PATH`.
-2. Install WiX Toolset 3.x and make sure its tools are on `PATH` (required by `jpackage` for an EXE installer).
-3. From PowerShell in this project folder, run:
+```powershell
+.\gradlew.bat run
+```
 
-   ```powershell
-   gradle clean jpackageApp
-   ```
+Build and test:
 
-4. The installer should be created under:
+```powershell
+.\gradlew.bat clean build
+```
 
-   ```text
-   build/installer/Wrid-0.1.0.exe
-   ```
+## Current features
 
-The EXE installer bundles the Java runtime needed by the application. It is a Windows build and must be produced on Windows.
+- Create a new `.wrid` book project and open an existing project.
+- Edit chapter titles and manuscript content.
+- Rich text editing through JavaFX HTMLEditor, including its built-in formatting toolbar.
+- Bold, italic, underline, font selection, font size, text alignment and list formatting provided by the editor toolbar.
+- Chapter navigation and adding chapters.
+- Title, copyright and automatically generated contents pages.
+- Light and dark themes.
+- Local project saving and debounced autosave.
+- Ctrl+S save shortcut.
+- Live word count for the currently displayed editor content.
+- Plain-text manuscript export.
 
-## Project files
+## Project data
 
-A `.wrid` file is a JSON-based project file. Keep it in a backed-up folder. The app writes changes locally; it does not upload manuscript content to a server.
+A `.wrid` file is a JSON-based local project file. Chapter content is stored as HTML so basic rich-text formatting can be preserved. The plain-text chapter field is also retained for compatibility and text export.
 
-## Keyboard shortcut
+Older `.wrid` files that contain plain text but no HTML chapter content are loaded by converting their text into simple HTML paragraphs.
 
-- `Ctrl+S`: Save current project
+## Windows installer
+
+The Gradle build includes a `jpackageApp` task. Creating an EXE installer requires a Windows JDK 25 installation and WiX Toolset 3.x available on PATH.
+
+```powershell
+.\gradlew.bat jpackageApp
+```
+
+The installer output is written to `build/installer/`.
+
+## Important scope note
+
+This is an early working milestone, not yet a complete production publishing suite. Advanced grammar checking, spell-check dictionaries, robust recovery/version history, PDF/EPUB/DOCX publishing, and full production hardening remain planned work.

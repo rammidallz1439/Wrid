@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.wrid"
-version = "0.1.0"
+version = "0.2.0"
 
 repositories { mavenCentral() }
 
@@ -14,7 +14,7 @@ java {
 
 javafx {
     version = "25"
-    modules = listOf("javafx.controls", "javafx.graphics")
+    modules = listOf("javafx.controls", "javafx.graphics", "javafx.web")
 }
 
 application {

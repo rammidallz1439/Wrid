@@ -9,6 +9,9 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.web.HTMLEditor;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.*;
 import javafx.stage.FileChooser;
@@ -22,10 +25,13 @@ public class WridApplication extends Application {
     private Stage stage;
     private BookProject project;
     private Path projectFile;
-    private TextArea editor;
+    private HTMLEditor editor;
+    private PauseTransition autosavePause;
     private TextField chapterTitle;
     private Label status;
     private Label wordCount;
+    private Label topBookTitle;
+    private Button themeButton;
     private ListView<Chapter> chapterList;
     private boolean dark = true;
     private boolean loadingEditor;
@@ -95,11 +101,16 @@ public class WridApplication extends Application {
         Label logo = new Label("wrid."); logo.getStyleClass().add("brand-small");
         Label book = new Label(project.getTitle()); book.getStyleClass().add("top-book-title");
         Button save = new Button("Save"); save.setOnAction(e -> saveProject());
-        Button theme = new Button(dark ? "Light mode" : "Dark mode");
-        theme.setOnAction(e -> { dark = !dark; showEditor(); });
+        themeButton = new Button(dark ? "Light mode" : "Dark mode");
+        themeButton.setOnAction(e -> {
+            dark = !dark;
+            applyTheme(stage.getScene());
+            themeButton.setText(dark ? "Light mode" : "Dark mode");
+        });
+        topBookTitle = book;
         Button export = new Button("Export text"); export.setOnAction(e -> exportText());
         Region spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(16, logo, new Separator(), book, spacer, export, theme, save);
+        HBox bar = new HBox(16, logo, new Separator(), book, spacer, export, themeButton, save);
         bar.setAlignment(Pos.CENTER_LEFT); bar.setPadding(new Insets(12, 20, 12, 20)); bar.getStyleClass().add("topbar");
         return bar;
     }
@@ -136,13 +147,39 @@ public class WridApplication extends Application {
         chapterTitle.textProperty().addListener((obs, old, value) -> {
             if (!loadingEditor && currentChapter() != null) { currentChapter().setTitle(value); refreshChapterListSelection(); scheduleSave(); }
         });
-        editor = new TextArea(); editor.setWrapText(true); editor.getStyleClass().add("manuscript-editor");
-        editor.setPromptText("Begin writing your story...");
-        editor.textProperty().addListener((obs, old, value) -> {
-            if (!loadingEditor && currentChapter() != null) { currentChapter().setText(value); updateCounts(); scheduleSave(); }
+        editor = new HTMLEditor();
+        editor.setPrefHeight(600);
+        editor.getStyleClass().add("manuscript-editor");
+        autosavePause = new PauseTransition(Duration.millis(900));
+        autosavePause.setOnFinished(e -> saveProject());
+        editor.setOnKeyPressed(e -> {
+            if (e.isControlDown() && e.getCode() == KeyCode.S) {
+                saveProject();
+                e.consume();
+            }
         });
-        editor.setOnKeyPressed(e -> { if (e.isControlDown() && e.getCode() == KeyCode.S) { saveProject(); e.consume(); } });
-        Label hint = new Label("Your manuscript is saved locally on this device."); hint.getStyleClass().add("muted");
+        editor.setOnKeyReleased(e -> {
+            if (!loadingEditor && currentChapter() != null && currentPage.isBlank()) {
+                syncCurrentChapterFromEditor();
+                updateCounts();
+                scheduleSave();
+            }
+        });
+        editor.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (wasFocused && !isFocused && !loadingEditor && currentChapter() != null && currentPage.isBlank()) {
+                syncCurrentChapterFromEditor();
+                updateCounts();
+                scheduleSave();
+            }
+        });
+        editor.setOnMouseReleased(e -> {
+            if (!loadingEditor && currentChapter() != null && currentPage.isBlank()) {
+                syncCurrentChapterFromEditor();
+                updateCounts();
+                scheduleSave();
+            }
+        });
+        Label hint = new Label("Format text with the editor toolbar. Your manuscript is saved locally on this device."); hint.getStyleClass().add("muted");
         VBox area = new VBox(14, mode, chapterTitle, editor, hint);
         area.setPadding(new Insets(34, 7, 22, 42)); area.getStyleClass().add("writing-area");
         VBox.setVgrow(editor, Priority.ALWAYS);
@@ -159,8 +196,12 @@ public class WridApplication extends Application {
     private void selectChapter(Chapter chapter) {
         if (chapter == null || editor == null) return;
         loadingEditor = true; currentPage = "";
-        chapterTitle.setText(chapter.getTitle()); editor.setText(chapter.getText());
-        editor.setEditable(true); chapterTitle.setEditable(true); updateCounts(); loadingEditor = false;
+        chapterTitle.setText(chapter.getTitle());
+        String html = chapter.getHtmlContent();
+        if (html == null || html.isBlank()) html = htmlFromPlainText(chapter.getText() == null ? "" : chapter.getText());
+        editor.setHtmlText(html);
+        editor.setDisable(false); chapterTitle.setEditable(true);
+        updateCounts(); loadingEditor = false;
     }
 
     private Chapter currentChapter() {
@@ -187,7 +228,7 @@ public class WridApplication extends Application {
     private void showGeneratedPage(String page) {
         flushCurrentEditor(); currentPage = page;
         loadingEditor = true; chapterTitle.setText(page); chapterTitle.setEditable(false);
-        editor.setEditable(false); editor.setText(generatedPage(page)); loadingEditor = false;
+        editor.setHtmlText(htmlFromPlainText(generatedPage(page))); editor.setDisable(true); loadingEditor = false;
         updateCounts();
     }
 
@@ -215,20 +256,21 @@ public class WridApplication extends Application {
         dialog.getDialogPane().setContent(grid);
         dialog.showAndWait().filter(result -> result == ButtonType.OK).ifPresent(result -> {
             project.setTitle(title.getText().trim()); project.setAuthor(author.getText().trim()); project.setCopyright(copyright.getText());
-            stage.setTitle(project.getTitle() + " — Wrid"); saveProject(); showEditor();
+            stage.setTitle(project.getTitle() + " — Wrid");
+            if (topBookTitle != null) topBookTitle.setText(project.getTitle());
+            saveProject();
         });
     }
 
     private void flushCurrentEditor() {
         if (editor != null && currentChapter() != null && currentPage.isBlank()) {
-            currentChapter().setText(editor.getText()); currentChapter().setTitle(chapterTitle.getText());
+            syncCurrentChapterFromEditor(); currentChapter().setTitle(chapterTitle.getText());
         }
     }
 
     private void scheduleSave() {
         if (status != null) status.setText("Unsaved changes…");
-        javafx.animation.PauseTransition pause = new javafx.animation.PauseTransition(javafx.util.Duration.millis(900));
-        pause.setOnFinished(e -> saveProject()); pause.play();
+        if (autosavePause != null) autosavePause.playFromStart();
     }
 
     private void saveProject() {
@@ -251,15 +293,45 @@ public class WridApplication extends Application {
         catch (IOException ex) { error("Export failed", ex); }
     }
 
+    private void syncCurrentChapterFromEditor() {
+        if (currentChapter() == null || editor == null) return;
+        String html = editor.getHtmlText();
+        currentChapter().setHtmlContent(html);
+        currentChapter().setText(plainTextFromHtml(html));
+    }
+
+    private String htmlFromPlainText(String text) {
+        String escaped = text == null ? "" : text.replace("&", "&amp;")
+                .replace("<", "&lt;").replace(">", "&gt;");
+        return "<html><body contenteditable='true'><p>" +
+                escaped.replace("\r\n", "\n").replace("\n", "</p><p>") +
+                "</p></body></html>";
+    }
+
+    private String plainTextFromHtml(String html) {
+        if (html == null || html.isBlank()) return "";
+        String text = html.replaceAll("(?i)<br\\s*/?>", "\n")
+                .replaceAll("(?i)</(p|div|li|h[1-6])>", "\n")
+                .replaceAll("<[^>]*>", "");
+        return text.replace("&nbsp;", " ").replace("&amp;", "&")
+                .replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&#39;", "'");
+    }
+
     private void updateCounts() {
         if (wordCount == null || editor == null) return;
-        String text = editor.getText().trim(); int words = text.isEmpty() ? 0 : text.split("\\s+").length;
+        String text = plainTextFromHtml(editor.getHtmlText()).trim(); int words = text.isEmpty() ? 0 : text.split("\\s+").length;
         wordCount.setText(words + (words == 1 ? " word" : " words"));
     }
 
     private void applyTheme(Scene scene) {
         String css = dark ? "/com/wrid/styles/dark.css" : "/com/wrid/styles/light.css";
-        scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource(css)).toExternalForm());
+        // Replace the active theme stylesheet in-place. Do not rebuild the Scene
+        // or call Stage.setScene() for a theme change: doing so can disrupt window
+        // focus/state on some Windows + JavaFX combinations.
+        scene.getStylesheets().setAll(
+                Objects.requireNonNull(getClass().getResource(css)).toExternalForm()
+        );
     }
 
     private Button primaryButton(String text) { Button b = new Button(text); b.getStyleClass().add("primary-button"); return b; }
