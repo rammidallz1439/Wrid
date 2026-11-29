@@ -30,6 +30,8 @@ public class WridApplication extends Application {
     private TextField chapterTitle;
     private Label status;
     private Label wordCount;
+    private Label topBookTitle;
+    private Button themeButton;
     private ListView<Chapter> chapterList;
     private boolean dark = true;
     private boolean loadingEditor;
@@ -99,11 +101,16 @@ public class WridApplication extends Application {
         Label logo = new Label("wrid."); logo.getStyleClass().add("brand-small");
         Label book = new Label(project.getTitle()); book.getStyleClass().add("top-book-title");
         Button save = new Button("Save"); save.setOnAction(e -> saveProject());
-        Button theme = new Button(dark ? "Light mode" : "Dark mode");
-        theme.setOnAction(e -> { dark = !dark; showEditor(); });
+        themeButton = new Button(dark ? "Light mode" : "Dark mode");
+        themeButton.setOnAction(e -> {
+            dark = !dark;
+            applyTheme(stage.getScene());
+            themeButton.setText(dark ? "Light mode" : "Dark mode");
+        });
+        topBookTitle = book;
         Button export = new Button("Export text"); export.setOnAction(e -> exportText());
         Region spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(16, logo, new Separator(), book, spacer, export, theme, save);
+        HBox bar = new HBox(16, logo, new Separator(), book, spacer, export, themeButton, save);
         bar.setAlignment(Pos.CENTER_LEFT); bar.setPadding(new Insets(12, 20, 12, 20)); bar.getStyleClass().add("topbar");
         return bar;
     }
@@ -249,7 +256,9 @@ public class WridApplication extends Application {
         dialog.getDialogPane().setContent(grid);
         dialog.showAndWait().filter(result -> result == ButtonType.OK).ifPresent(result -> {
             project.setTitle(title.getText().trim()); project.setAuthor(author.getText().trim()); project.setCopyright(copyright.getText());
-            stage.setTitle(project.getTitle() + " — Wrid"); saveProject(); showEditor();
+            stage.setTitle(project.getTitle() + " — Wrid");
+            if (topBookTitle != null) topBookTitle.setText(project.getTitle());
+            saveProject();
         });
     }
 
@@ -317,7 +326,12 @@ public class WridApplication extends Application {
 
     private void applyTheme(Scene scene) {
         String css = dark ? "/com/wrid/styles/dark.css" : "/com/wrid/styles/light.css";
-        scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource(css)).toExternalForm());
+        // Replace the active theme stylesheet in-place. Do not rebuild the Scene
+        // or call Stage.setScene() for a theme change: doing so can disrupt window
+        // focus/state on some Windows + JavaFX combinations.
+        scene.getStylesheets().setAll(
+                Objects.requireNonNull(getClass().getResource(css)).toExternalForm()
+        );
     }
 
     private Button primaryButton(String text) { Button b = new Button(text); b.getStyleClass().add("primary-button"); return b; }
