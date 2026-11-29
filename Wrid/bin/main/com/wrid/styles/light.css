@@ -1,0 +1,21 @@
+.root { -fx-font-family: "Segoe UI", "Arial"; -fx-base: #f4f5f7; -fx-background: #ffffff; -fx-control-inner-background: #ffffff; -fx-text-fill: #202127; }
+.label { -fx-text-fill: #202127; }
+.welcome, .app-root { -fx-background-color: #ffffff; }
+.brand { -fx-font-size: 58px; -fx-font-weight: bold; -fx-text-fill: #202127; }
+.brand-small { -fx-font-size: 25px; -fx-font-weight: bold; -fx-text-fill: #202127; }
+.muted, .section-label { -fx-text-fill: #777b86; }
+.section-label { -fx-font-size: 10px; -fx-font-weight: bold; -fx-letter-spacing: 1.4px; }
+.topbar, .statusbar { -fx-background-color: #fafafa; -fx-border-color: #e7e8eb; }
+.top-book-title { -fx-font-size: 13px; -fx-text-fill: #555966; }
+.sidebar { -fx-background-color: #f7f8fa; -fx-border-color: transparent #e7e8eb transparent transparent; }
+.sidebar-button { -fx-background-color: transparent; -fx-text-fill: #424653; -fx-padding: 9 10; -fx-background-radius: 6; }
+.sidebar-button:hover { -fx-background-color: #eceef2; }
+.chapter-list { -fx-background-color: transparent; -fx-control-inner-background: transparent; -fx-border-color: transparent; }
+.chapter-list .list-cell { -fx-background-color: transparent; -fx-text-fill: #424653; -fx-padding: 9 10; }
+.chapter-list .list-cell:filled:selected { -fx-background-color: #e2e6ef; -fx-text-fill: #202127; -fx-background-radius: 6; }
+.writing-area { -fx-background-color: #ffffff; }
+.chapter-heading { -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: #202127; -fx-font-size: 29px; -fx-font-weight: bold; -fx-padding: 4 0 12 0; }
+.manuscript-editor { -fx-background-color: #ffffff; -fx-text-fill: #292b32; -fx-font-size: 16px; -fx-font-family: "Georgia"; -fx-control-inner-background: #ffffff; -fx-background-radius: 8; -fx-border-color: #e7e8eb; -fx-border-radius: 8; -fx-padding: 18; }
+.manuscript-editor .content { -fx-background-color: #ffffff; }
+.primary-button { -fx-background-color: #242631; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 11 20; -fx-background-radius: 7; }
+.button { -fx-cursor: hand; }
