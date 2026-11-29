@@ -10,6 +10,8 @@ import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.web.HTMLEditor;
+import javafx.scene.web.WebView;
+import javafx.concurrent.Worker;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 import javafx.scene.input.KeyCode;
@@ -23,6 +25,7 @@ import java.util.Objects;
 
 public class WridApplication extends Application {
     private Stage stage;
+    private Scene mainScene;
     private BookProject project;
     private Path projectFile;
     private HTMLEditor editor;
@@ -31,6 +34,10 @@ public class WridApplication extends Application {
     private Label status;
     private Label wordCount;
     private Label topBookTitle;
+    private Label statisticsLabel;
+    private Label goalLabel;
+    private ProgressBar goalProgress;
+    private Button goalButton;
     private Button themeButton;
     private ListView<Chapter> chapterList;
     private boolean dark = true;
@@ -43,6 +50,9 @@ public class WridApplication extends Application {
         stage.setMinWidth(1000);
         stage.setMinHeight(680);
         showWelcome();
+        stage.setWidth(1200);
+        stage.setHeight(800);
+        stage.centerOnScreen();
         stage.show();
     }
 
@@ -54,9 +64,14 @@ public class WridApplication extends Application {
         VBox actions = new VBox(14, logo, tagline, new Region(), create, open);
         actions.setAlignment(Pos.CENTER); actions.setPadding(new Insets(48)); actions.setMaxWidth(430);
         VBox root = new VBox(actions); root.setAlignment(Pos.CENTER); root.getStyleClass().add("welcome");
-        Scene scene = new Scene(root, 1200, 800);
-        applyTheme(scene);
-        stage.setScene(scene);
+        if (mainScene == null) {
+            mainScene = new Scene(root, 1200, 800);
+            applyTheme(mainScene);
+            stage.setScene(mainScene);
+        } else {
+            mainScene.setRoot(root);
+            applyTheme(mainScene);
+        }
     }
 
     private void createProject() {
@@ -92,8 +107,15 @@ public class WridApplication extends Application {
     private void showEditor() {
         BorderPane root = new BorderPane(); root.getStyleClass().add("app-root");
         root.setTop(buildTopBar()); root.setLeft(buildSidebar()); root.setCenter(buildWritingArea()); root.setBottom(buildStatusBar());
-        Scene scene = new Scene(root, 1280, 820); applyTheme(scene);
-        stage.setScene(scene); stage.setTitle(project.getTitle() + " — Wrid");
+        if (mainScene == null) {
+            mainScene = new Scene(root, 1200, 800);
+            applyTheme(mainScene);
+            stage.setScene(mainScene);
+        } else {
+            mainScene.setRoot(root);
+            applyTheme(mainScene);
+        }
+        stage.setTitle(project.getTitle() + " — Wrid");
         refreshChapterList(); selectChapter(project.getChapters().get(0)); updateCounts();
     }
 
@@ -108,9 +130,11 @@ public class WridApplication extends Application {
             themeButton.setText(dark ? "Light mode" : "Dark mode");
         });
         topBookTitle = book;
+        Button findReplace = new Button("Find / Replace"); findReplace.setOnAction(e -> showFindReplace());
+        goalButton = new Button("Writing goal"); goalButton.setOnAction(e -> showWritingGoalDialog());
         Button export = new Button("Export text"); export.setOnAction(e -> exportText());
         Region spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(16, logo, new Separator(), book, spacer, export, themeButton, save);
+        HBox bar = new HBox(12, logo, new Separator(), book, spacer, findReplace, goalButton, export, themeButton, save);
         bar.setAlignment(Pos.CENTER_LEFT); bar.setPadding(new Insets(12, 20, 12, 20)); bar.getStyleClass().add("topbar");
         return bar;
     }
@@ -120,6 +144,10 @@ public class WridApplication extends Application {
         Button metadata = sidebarButton("Book details"); metadata.setOnAction(e -> showMetadata());
         Label structure = new Label("MANUSCRIPT"); structure.getStyleClass().add("section-label");
         Button add = sidebarButton("+  Add chapter"); add.setOnAction(e -> addChapter());
+        Button rename = sidebarButton("Rename selected chapter"); rename.setOnAction(e -> renameChapter());
+        Button moveUp = sidebarButton("Move chapter up"); moveUp.setOnAction(e -> moveChapter(-1));
+        Button moveDown = sidebarButton("Move chapter down"); moveDown.setOnAction(e -> moveChapter(1));
+        Button delete = sidebarButton("Delete selected chapter"); delete.setOnAction(e -> deleteChapter());
         chapterList = new ListView<>(); chapterList.getStyleClass().add("chapter-list");
         chapterList.setCellFactory(list -> new ListCell<>() {
             @Override protected void updateItem(Chapter item, boolean empty) {
@@ -134,7 +162,7 @@ public class WridApplication extends Application {
         Button copyright = sidebarButton("Copyright page"); copyright.setOnAction(e -> showGeneratedPage("Copyright page"));
         Button contents = sidebarButton("Contents"); contents.setOnAction(e -> showGeneratedPage("Contents"));
         Button back = sidebarButton("Back to welcome"); back.setOnAction(e -> showWelcome());
-        VBox side = new VBox(10, heading, metadata, structure, add, chapterList, pages, titlePage, copyright, contents, new Separator(), back);
+        VBox side = new VBox(8, heading, metadata, structure, add, rename, moveUp, moveDown, delete, chapterList, pages, titlePage, copyright, contents, new Separator(), back);
         side.setPadding(new Insets(20, 14, 18, 14)); side.setPrefWidth(245); side.getStyleClass().add("sidebar");
         VBox.setVgrow(chapterList, Priority.ALWAYS);
         return side;
@@ -154,8 +182,11 @@ public class WridApplication extends Application {
         autosavePause.setOnFinished(e -> saveProject());
         editor.setOnKeyPressed(e -> {
             if (e.isControlDown() && e.getCode() == KeyCode.S) {
-                saveProject();
-                e.consume();
+                saveProject(); e.consume();
+            } else if (e.isControlDown() && e.getCode() == KeyCode.F) {
+                showFindReplace(); e.consume();
+            } else if (e.isControlDown() && e.getCode() == KeyCode.H) {
+                showFindReplace(); e.consume();
             }
         });
         editor.setOnKeyReleased(e -> {
@@ -180,16 +211,171 @@ public class WridApplication extends Application {
             }
         });
         Label hint = new Label("Format text with the editor toolbar. Your manuscript is saved locally on this device."); hint.getStyleClass().add("muted");
+        // Keep the native HTMLEditor toolbar as the only formatting toolbar.
+        // Install WebView-level keyboard handling after JavaFX has created its
+        // internal editor document and toolbar.
+        Platform.runLater(this::installWebEditorKeyboardSupport);
         VBox area = new VBox(14, mode, chapterTitle, editor, hint);
         area.setPadding(new Insets(34, 7, 22, 42)); area.getStyleClass().add("writing-area");
         VBox.setVgrow(editor, Priority.ALWAYS);
         return area;
     }
 
+    /**
+     * Installs keyboard behaviour inside HTMLEditor's actual WebView.
+     *
+     * Ctrl+Z is handled in the editable document (including the editor iframe),
+     * because JavaFX Scene key handlers do not reliably receive keys consumed
+     * by WebView's content editor.
+     *
+     * Font type-ahead is attached to the font-family select control itself.
+     * Typing a letter while that dropdown has focus jumps to the first matching
+     * font option and never inserts the letter into manuscript content.
+     */
+    private void installWebEditorKeyboardSupport() {
+        if (editor == null) return;
+        javafx.scene.Node node = editor.lookup(".web-view");
+        if (!(node instanceof WebView webView)) {
+            // HTMLEditor creates its WebView during layout; retry once the
+            // editor has completed the next JavaFX pulse.
+            Platform.runLater(this::installWebEditorKeyboardSupport);
+            return;
+        }
+
+        var engine = webView.getEngine();
+        engine.getLoadWorker().stateProperty().addListener((obs, oldState, newState) -> {
+            if (newState == Worker.State.SUCCEEDED) {
+                installEditorDocumentScripts(webView);
+            }
+        });
+        if (engine.getLoadWorker().getState() == Worker.State.SUCCEEDED) {
+            installEditorDocumentScripts(webView);
+        }
+    }
+
+    private void installEditorDocumentScripts(WebView webView) {
+        String script = """
+            (function () {
+              if (window.__wridKeyboardSupportInstalled) return;
+              window.__wridKeyboardSupportInstalled = true;
+
+              function installOnDocument(doc) {
+                if (!doc || doc.__wridKeyboardSupportInstalled) return;
+                doc.__wridKeyboardSupportInstalled = true;
+
+                // Undo must operate on the active editable document, not on the
+                // JavaFX Scene. This preserves the editor's native undo stack.
+                doc.addEventListener('keydown', function (event) {
+                  var key = (event.key || '').toLowerCase();
+                  if ((event.ctrlKey || event.metaKey) && key === 'z') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    try {
+                      doc.execCommand('undo', false, null);
+                    } catch (ignored) { }
+                    return;
+                  }
+                  if ((event.ctrlKey || event.metaKey) && key === 'y') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    try {
+                      doc.execCommand('redo', false, null);
+                    } catch (ignored) { }
+                  }
+                }, true);
+
+                // The font-family control is a native HTML select in the
+                // HTMLEditor toolbar. Handle keys only while that select owns
+                // focus, so normal manuscript typing remains untouched.
+                var prefix = '';
+                var prefixTimer = null;
+                function attachFontSelect(select) {
+                  if (select.__wridTypeAhead) return;
+                  var options = Array.prototype.slice.call(select.options || []);
+                  if (!options.some(function (o) {
+                    return /^(Arial|Amiri|Calibri|Cambria|Georgia|Times|Verdana|Tahoma|Courier|Palatino|Liberation|Lora)/i.test(o.text.trim());
+                  })) return;
+
+                  select.__wridTypeAhead = true;
+                  select.addEventListener('keydown', function (event) {
+                    if (event.ctrlKey || event.altKey || event.metaKey) return;
+                    var key = event.key || '';
+                    if (!/^[a-z0-9]$/i.test(key)) return;
+
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+
+                    prefix += key.toLowerCase();
+                    if (prefixTimer) clearTimeout(prefixTimer);
+                    prefixTimer = setTimeout(function () { prefix = ''; }, 900);
+
+                    var list = Array.prototype.slice.call(select.options || []);
+                    var start = Math.max(0, select.selectedIndex + 1);
+                    var match = -1;
+                    for (var i = 0; i < list.length; i++) {
+                      var index = (start + i) % list.length;
+                      if ((list[index].text || '').trim().toLowerCase().startsWith(prefix)) {
+                        match = index;
+                        break;
+                      }
+                    }
+                    if (match < 0 && prefix.length > 1) {
+                      prefix = key.toLowerCase();
+                      for (var j = 0; j < list.length; j++) {
+                        if ((list[j].text || '').trim().toLowerCase().startsWith(prefix)) {
+                          match = j;
+                          break;
+                        }
+                      }
+                    }
+                    if (match >= 0) {
+                      select.selectedIndex = match;
+                      select.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                  }, true);
+                }
+
+                function scan() {
+                  Array.prototype.forEach.call(doc.querySelectorAll('select'), attachFontSelect);
+                }
+                scan();
+                try {
+                  new MutationObserver(scan).observe(doc.documentElement, {
+                    childList: true, subtree: true
+                  });
+                } catch (ignored) { }
+
+                // HTMLEditor may host its editable surface in a same-origin
+                // iframe. Install undo handling there as well.
+                Array.prototype.forEach.call(doc.querySelectorAll('iframe'), function (frame) {
+                  try {
+                    installOnDocument(frame.contentDocument);
+                  } catch (ignored) { }
+                });
+              }
+
+              installOnDocument(document);
+              Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (frame) {
+                try { installOnDocument(frame.contentDocument); } catch (ignored) { }
+              });
+            })();
+            """;
+        try {
+            webView.getEngine().executeScript(script);
+        } catch (RuntimeException ignored) {
+            // The WebView may still be navigating; its load-worker listener
+            // will invoke this method again when the document is ready.
+        }
+    }
+
     private HBox buildStatusBar() {
         status = new Label("Ready"); wordCount = new Label("0 words");
         Region spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(status, spacer, wordCount); bar.setPadding(new Insets(8, 18, 8, 18)); bar.getStyleClass().add("statusbar");
+        statisticsLabel = new Label("Book: 0 words · 0 characters · 0 min read");
+        goalLabel = new Label("Today: 0 / 500 words");
+        goalProgress = new ProgressBar(0); goalProgress.setPrefWidth(110);
+        HBox bar = new HBox(14, status, spacer, statisticsLabel, new Separator(), goalLabel, goalProgress, wordCount);
+        bar.setAlignment(Pos.CENTER_LEFT); bar.setPadding(new Insets(8, 18, 8, 18)); bar.getStyleClass().add("statusbar");
         return bar;
     }
 
@@ -214,6 +400,52 @@ public class WridApplication extends Application {
         Chapter chapter = new Chapter("Chapter " + (project.getChapters().size() + 1), "");
         project.getChapters().add(chapter); refreshChapterList(); chapterList.getSelectionModel().select(chapter);
         selectChapter(chapter); saveProject();
+    }
+
+    private void renameChapter() {
+        Chapter chapter = currentChapter();
+        if (chapter == null) return;
+        TextInputDialog dialog = new TextInputDialog(chapter.getTitle());
+        dialog.setTitle("Rename chapter"); dialog.setHeaderText("Rename selected chapter"); dialog.setContentText("Chapter title:");
+        dialog.showAndWait().ifPresent(value -> {
+            if (!value.isBlank()) {
+                chapter.setTitle(value.trim());
+                if (chapterTitle != null) chapterTitle.setText(value.trim());
+                refreshChapterListSelection(); scheduleSave();
+            }
+        });
+    }
+
+    private void moveChapter(int direction) {
+        Chapter chapter = currentChapter();
+        if (chapter == null) return;
+        flushCurrentEditor();
+        int index = project.getChapters().indexOf(chapter);
+        int target = index + direction;
+        if (target < 0 || target >= project.getChapters().size()) return;
+        java.util.Collections.swap(project.getChapters(), index, target);
+        refreshChapterList(); chapterList.getSelectionModel().select(chapter);
+        saveProject();
+    }
+
+    private void deleteChapter() {
+        Chapter chapter = currentChapter();
+        if (chapter == null) return;
+        if (project.getChapters().size() <= 1) {
+            new Alert(Alert.AlertType.INFORMATION, "A book must contain at least one chapter.", ButtonType.OK).showAndWait();
+            return;
+        }
+        ButtonType deleteButton = new ButtonType("Delete", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Delete ‘" + chapter.getTitle() + "’? This cannot be undone.", ButtonType.CANCEL, deleteButton);
+        confirm.setTitle("Delete chapter"); confirm.setHeaderText("Delete selected chapter?");
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) != deleteButton) return;
+        int index = project.getChapters().indexOf(chapter);
+        project.getChapters().remove(chapter);
+        refreshChapterList();
+        int next = Math.min(index, project.getChapters().size() - 1);
+        chapterList.getSelectionModel().select(next);
+        selectChapter(project.getChapters().get(next)); saveProject();
     }
 
     private void refreshChapterList() {
@@ -245,6 +477,80 @@ public class WridApplication extends Application {
             }
             default -> "";
         };
+    }
+
+    private void showFindReplace() {
+        if (currentPage != null && !currentPage.isBlank()) {
+            new Alert(Alert.AlertType.INFORMATION, "Select a manuscript chapter before using Find and Replace.", ButtonType.OK).showAndWait();
+            return;
+        }
+        flushCurrentEditor();
+        Dialog<Void> dialog = new Dialog<>(); dialog.setTitle("Find and Replace");
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        TextField find = new TextField(); find.setPromptText("Text to find");
+        TextField replace = new TextField(); replace.setPromptText("Replace with");
+        Label result = new Label("Search in the current chapter.");
+        Button next = new Button("Find next");
+        Button replaceOne = new Button("Replace");
+        Button replaceAll = new Button("Replace all");
+        next.setOnAction(e -> {
+            boolean found = runEditorSearch(find.getText(), null, false, false);
+            result.setText(found ? "Match found." : "No further match found.");
+        });
+        replaceOne.setOnAction(e -> {
+            boolean found = runEditorSearch(find.getText(), replace.getText(), true, false);
+            result.setText(found ? "Current match replaced." : "No match found.");
+            if (found) { syncCurrentChapterFromEditor(); updateCounts(); scheduleSave(); }
+        });
+        replaceAll.setOnAction(e -> {
+            int count = replaceAllInEditor(find.getText(), replace.getText());
+            result.setText(count + (count == 1 ? " occurrence replaced." : " occurrences replaced."));
+            if (count > 0) { syncCurrentChapterFromEditor(); updateCounts(); scheduleSave(); }
+        });
+        GridPane grid = new GridPane(); grid.setHgap(10); grid.setVgap(10); grid.setPadding(new Insets(12));
+        grid.addRow(0, new Label("Find"), find); grid.addRow(1, new Label("Replace"), replace);
+        HBox buttons = new HBox(8, next, replaceOne, replaceAll); grid.add(buttons, 1, 2); grid.add(result, 1, 3);
+        dialog.getDialogPane().setContent(grid); dialog.show();
+    }
+
+    private boolean runEditorSearch(String query, String replacement, boolean replaceCurrent, boolean all) {
+        if (query == null || query.isEmpty() || editor == null) return false;
+        javafx.scene.Node node = editor.lookup(".web-view");
+        if (!(node instanceof WebView webView)) return false;
+        String q = new com.google.gson.Gson().toJson(query);
+        String r = replacement == null ? "null" : new com.google.gson.Gson().toJson(replacement);
+        Object result = webView.getEngine().executeScript("(function(){var q=" + q + ",r=" + r + ";" +
+            "var docs=[document];Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){try{docs.push(f.contentDocument)}catch(e){}});" +
+            "for(var i=0;i<docs.length;i++){var d=docs[i],w=d.defaultView||window;try{if(w.find(q,false,false,true,false,false,false)){" +
+            (replaceCurrent ? "d.execCommand('insertText',false,r);" : "") + "return true;}}catch(e){}}return false;})()");
+        return Boolean.TRUE.equals(result);
+    }
+
+    private int replaceAllInEditor(String query, String replacement) {
+        if (query == null || query.isEmpty() || editor == null) return 0;
+        javafx.scene.Node node = editor.lookup(".web-view");
+        if (!(node instanceof WebView webView)) return 0;
+        String q = new com.google.gson.Gson().toJson(query);
+        String r = new com.google.gson.Gson().toJson(replacement == null ? "" : replacement);
+        Object result = webView.getEngine().executeScript("(function(){var q=" + q + ",r=" + r + ",n=0;" +
+            "var docs=[document];Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){try{docs.push(f.contentDocument)}catch(e){}});" +
+            "for(var i=0;i<docs.length;i++){var d=docs[i],w=d.defaultView||window,guard=0;try{while(guard++<10000&&w.find(q,false,false,true,false,false,false)){d.execCommand('insertText',false,r);n++;}}catch(e){}}return n;})() ");
+        return result instanceof Number ? ((Number) result).intValue() : 0;
+    }
+
+    private void showWritingGoalDialog() {
+        TextInputDialog dialog = new TextInputDialog(Integer.toString(project.getDailyWordGoal()));
+        dialog.setTitle("Daily writing goal"); dialog.setHeaderText("Set your daily word target");
+        dialog.setContentText("Words per day:");
+        dialog.showAndWait().ifPresent(value -> {
+            try {
+                int goal = Integer.parseInt(value.trim());
+                if (goal < 1 || goal > 100000) throw new NumberFormatException();
+                project.setDailyWordGoal(goal); updateCounts(); saveProject();
+            } catch (NumberFormatException ex) {
+                new Alert(Alert.AlertType.WARNING, "Enter a whole number between 1 and 100,000.", ButtonType.OK).showAndWait();
+            }
+        });
     }
 
     private void showMetadata() {
@@ -319,9 +625,46 @@ public class WridApplication extends Application {
     }
 
     private void updateCounts() {
-        if (wordCount == null || editor == null) return;
-        String text = plainTextFromHtml(editor.getHtmlText()).trim(); int words = text.isEmpty() ? 0 : text.split("\\s+").length;
-        wordCount.setText(words + (words == 1 ? " word" : " words"));
+        if (wordCount == null || editor == null || project == null) return;
+        String chapterText = currentPage.isBlank() ? plainTextFromHtml(editor.getHtmlText()).trim() : "";
+        int chapterWords = countWords(chapterText);
+        int totalWords = 0, totalCharacters = 0;
+        for (Chapter chapter : project.getChapters()) {
+            String content = chapter.getText() == null ? "" : chapter.getText();
+            totalWords += countWords(content);
+            totalCharacters += content.length();
+        }
+        wordCount.setText(chapterWords + (chapterWords == 1 ? " word" : " words") + " in chapter");
+        int minutes = (int) Math.ceil(totalWords / 200.0);
+        if (statisticsLabel != null) statisticsLabel.setText("Book: " + totalWords + " words · " + totalCharacters + " characters · " + minutes + " min read");
+        trackDailyWriting(totalWords);
+        if (goalLabel != null) goalLabel.setText("Today: " + project.getDailyWordsWritten() + " / " + project.getDailyWordGoal());
+        if (goalProgress != null) goalProgress.setProgress(Math.min(1.0, project.getDailyWordsWritten() / (double) Math.max(1, project.getDailyWordGoal())));
+    }
+
+    private int countWords(String text) {
+        String trimmed = text == null ? "" : text.trim();
+        return trimmed.isEmpty() ? 0 : trimmed.split("\\s+").length;
+    }
+
+    private void trackDailyWriting(int currentTotal) {
+        String today = java.time.LocalDate.now().toString();
+        if (project.getDailyTrackingDate() == null || project.getDailyTrackingDate().isBlank()) {
+            project.setDailyTrackingDate(today);
+            project.setLastTrackedTotalWords(currentTotal);
+            return;
+        }
+        if (!today.equals(project.getDailyTrackingDate())) {
+            project.setDailyTrackingDate(today); project.setDailyWordsWritten(0);
+            project.setLastTrackedTotalWords(currentTotal); return;
+        }
+        int previous = project.getLastTrackedTotalWords();
+        if (previous == 0 && project.getDailyWordsWritten() == 0 && currentTotal > 0) {
+            project.setLastTrackedTotalWords(currentTotal);
+            return;
+        }
+        if (currentTotal > previous) project.setDailyWordsWritten(project.getDailyWordsWritten() + currentTotal - previous);
+        project.setLastTrackedTotalWords(currentTotal);
     }
 
     private void applyTheme(Scene scene) {

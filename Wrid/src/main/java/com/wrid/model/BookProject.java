@@ -14,6 +14,10 @@ public class BookProject {
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime updatedAt = LocalDateTime.now();
     private List<Chapter> chapters = new ArrayList<>();
+    private int dailyWordGoal = 500;
+    private int dailyWordsWritten = 0;
+    private int lastTrackedTotalWords = 0;
+    private String dailyTrackingDate = "";
 
     public BookProject() {
         chapters.add(new Chapter("Chapter 1", ""));
@@ -33,6 +37,14 @@ public class BookProject {
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public int getDailyWordGoal() { return dailyWordGoal; }
+    public void setDailyWordGoal(int dailyWordGoal) { this.dailyWordGoal = Math.max(1, dailyWordGoal); }
+    public int getDailyWordsWritten() { return dailyWordsWritten; }
+    public void setDailyWordsWritten(int dailyWordsWritten) { this.dailyWordsWritten = Math.max(0, dailyWordsWritten); }
+    public int getLastTrackedTotalWords() { return lastTrackedTotalWords; }
+    public void setLastTrackedTotalWords(int lastTrackedTotalWords) { this.lastTrackedTotalWords = Math.max(0, lastTrackedTotalWords); }
+    public String getDailyTrackingDate() { return dailyTrackingDate; }
+    public void setDailyTrackingDate(String dailyTrackingDate) { this.dailyTrackingDate = dailyTrackingDate; }
     public List<Chapter> getChapters() { return chapters; }
     public void setChapters(List<Chapter> chapters) { this.chapters = chapters == null ? new ArrayList<>() : chapters; }
 }

@@ -19,3 +19,15 @@
 .manuscript-editor .content { -fx-background-color: #1d1f25; }
 .primary-button { -fx-background-color: #e8e8ec; -fx-text-fill: #17181d; -fx-font-weight: bold; -fx-padding: 11 20; -fx-background-radius: 7; }
 .button { -fx-cursor: hand; }
+
+/* Wrid author toolbar */
+.editor-author-toolbar {
+    -fx-padding: 8 10 8 10;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-border-width: 1;
+}
+.editor-author-toolbar .label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}

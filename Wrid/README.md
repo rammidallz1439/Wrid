@@ -1,6 +1,6 @@
 # Wrid — Writing Studio
 
-Version: 0.2.0
+Version: 0.3.0
 
 Wrid is a JavaFX desktop writing application. This project is configured for Java 25 and Gradle 9.9.3.
 
@@ -41,12 +41,15 @@ Build and test:
 - Edit chapter titles and manuscript content.
 - Rich text editing through JavaFX HTMLEditor, including its built-in formatting toolbar.
 - Bold, italic, underline, font selection, font size, text alignment and list formatting provided by the editor toolbar.
-- Chapter navigation and adding chapters.
+- Chapter navigation, adding, renaming, reordering and deleting chapters (a book must retain at least one chapter).
+- Find next, replace current match and replace all within the current chapter (Ctrl+F / Ctrl+H).
+- Book-wide word and character totals, current-chapter word count and estimated reading time.
+- Configurable daily writing goal with progress tracking saved in the `.wrid` project.
 - Title, copyright and automatically generated contents pages.
 - Light and dark themes.
 - Local project saving and debounced autosave.
 - Ctrl+S save shortcut.
-- Live word count for the currently displayed editor content.
+- Live word count for the currently displayed chapter and book-wide writing statistics.
 - Plain-text manuscript export.
 
 ## Project data
