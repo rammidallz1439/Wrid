@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.wrid"
-version = "0.3.0"
+version = "0.4.0"
 
 repositories { mavenCentral() }
 
@@ -23,6 +23,9 @@ application {
 
 dependencies {
     implementation("com.google.code.gson:gson:2.12.1")
+    implementation("org.apache.pdfbox:pdfbox:3.0.4")
+    implementation("org.apache.poi:poi-ooxml:5.4.1")
+    implementation("org.jsoup:jsoup:1.19.1")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
 }
 

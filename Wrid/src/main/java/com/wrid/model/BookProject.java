@@ -18,6 +18,7 @@ public class BookProject {
     private int dailyWordsWritten = 0;
     private int lastTrackedTotalWords = 0;
     private String dailyTrackingDate = "";
+    private BookLayout layout = new BookLayout();
 
     public BookProject() {
         chapters.add(new Chapter("Chapter 1", ""));
@@ -45,6 +46,8 @@ public class BookProject {
     public void setLastTrackedTotalWords(int lastTrackedTotalWords) { this.lastTrackedTotalWords = Math.max(0, lastTrackedTotalWords); }
     public String getDailyTrackingDate() { return dailyTrackingDate; }
     public void setDailyTrackingDate(String dailyTrackingDate) { this.dailyTrackingDate = dailyTrackingDate; }
+    public BookLayout getLayout() { if (layout == null) layout = new BookLayout(); return layout; }
+    public void setLayout(BookLayout layout) { this.layout = layout == null ? new BookLayout() : layout; }
     public List<Chapter> getChapters() { return chapters; }
     public void setChapters(List<Chapter> chapters) { this.chapters = chapters == null ? new ArrayList<>() : chapters; }
 }

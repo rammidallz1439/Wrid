@@ -2,6 +2,8 @@ package com.wrid.app;
 
 import com.wrid.model.BookProject;
 import com.wrid.model.Chapter;
+import com.wrid.model.BookLayout;
+import com.wrid.export.BookExporter;
 import com.wrid.storage.ProjectStore;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -132,9 +134,15 @@ public class WridApplication extends Application {
         topBookTitle = book;
         Button findReplace = new Button("Find / Replace"); findReplace.setOnAction(e -> showFindReplace());
         goalButton = new Button("Writing goal"); goalButton.setOnAction(e -> showWritingGoalDialog());
-        Button export = new Button("Export text"); export.setOnAction(e -> exportText());
+        Button layout = new Button("Book layout"); layout.setOnAction(e -> showLayoutDialog());
+        MenuButton export = new MenuButton("Export");
+        MenuItem pdf = new MenuItem("Export as PDF…"); pdf.setOnAction(e -> exportPdf());
+        MenuItem docx = new MenuItem("Export as Word (.docx)…"); docx.setOnAction(e -> exportDocx());
+        MenuItem epub = new MenuItem("Export as EPUB…"); epub.setOnAction(e -> exportEpub());
+        MenuItem txt = new MenuItem("Export as plain text…"); txt.setOnAction(e -> exportText());
+        export.getItems().addAll(pdf, docx, epub, new SeparatorMenuItem(), txt);
         Region spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(12, logo, new Separator(), book, spacer, findReplace, goalButton, export, themeButton, save);
+        HBox bar = new HBox(12, logo, new Separator(), book, spacer, findReplace, goalButton, layout, export, themeButton, save);
         bar.setAlignment(Pos.CENTER_LEFT); bar.setPadding(new Insets(12, 20, 12, 20)); bar.getStyleClass().add("topbar");
         return bar;
     }
@@ -584,6 +592,91 @@ public class WridApplication extends Application {
         flushCurrentEditor();
         try { ProjectStore.save(project, projectFile); if (status != null) status.setText("Saved locally"); }
         catch (IOException ex) { error("Could not save project", ex); }
+    }
+
+    private void showLayoutDialog() {
+        BookLayout layout = project.getLayout();
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Book layout and typography");
+        dialog.setHeaderText("Choose how your book should look when published");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        ComboBox<String> pageSize = new ComboBox<>();
+        pageSize.getItems().addAll("A5", "A4", "Letter", "6 × 9 in");
+        pageSize.setValue(layout.getPageSize()); pageSize.setMaxWidth(Double.MAX_VALUE);
+        ComboBox<String> font = new ComboBox<>();
+        font.getItems().addAll("Georgia", "Garamond", "Times New Roman", "Arial", "Calibri");
+        font.setEditable(true); font.setValue(layout.getBodyFont()); font.setMaxWidth(Double.MAX_VALUE);
+        Spinner<Double> fontSize = decimalSpinner(8, 24, layout.getFontSize(), 0.5);
+        Spinner<Double> lineSpacing = decimalSpinner(1, 2.5, layout.getLineSpacing(), 0.05);
+        Spinner<Double> paragraphSpacing = decimalSpinner(0, 30, layout.getParagraphSpacing(), 1);
+        Spinner<Double> indent = decimalSpinner(0, 25, layout.getFirstLineIndent(), 0.5);
+        Spinner<Double> top = decimalSpinner(5, 60, layout.getMarginTop(), 1);
+        Spinner<Double> bottom = decimalSpinner(5, 60, layout.getMarginBottom(), 1);
+        Spinner<Double> left = decimalSpinner(5, 60, layout.getMarginLeft(), 1);
+        Spinner<Double> right = decimalSpinner(5, 60, layout.getMarginRight(), 1);
+        CheckBox pageNumbers = new CheckBox("Show page numbers"); pageNumbers.setSelected(layout.isPageNumbers());
+        CheckBox runningHeader = new CheckBox("Show book title in running header"); runningHeader.setSelected(layout.isRunningHeader());
+
+        GridPane grid = new GridPane(); grid.setHgap(14); grid.setVgap(10); grid.setPadding(new Insets(16));
+        int row = 0;
+        grid.addRow(row++, new Label("Page size"), pageSize);
+        grid.addRow(row++, new Label("Body font"), font);
+        grid.addRow(row++, new Label("Font size (pt)"), fontSize);
+        grid.addRow(row++, new Label("Line spacing"), lineSpacing);
+        grid.addRow(row++, new Label("Paragraph spacing (pt)"), paragraphSpacing);
+        grid.addRow(row++, new Label("First-line indent (mm)"), indent);
+        grid.addRow(row++, new Label("Top margin (mm)"), top);
+        grid.addRow(row++, new Label("Bottom margin (mm)"), bottom);
+        grid.addRow(row++, new Label("Left margin (mm)"), left);
+        grid.addRow(row++, new Label("Right margin (mm)"), right);
+        grid.add(pageNumbers, 1, row++); grid.add(runningHeader, 1, row);
+        dialog.getDialogPane().setContent(grid);
+        dialog.getDialogPane().setPrefWidth(460);
+        dialog.showAndWait().filter(result -> result == ButtonType.OK).ifPresent(result -> {
+            layout.setPageSize(pageSize.getValue());
+            layout.setBodyFont(font.getEditor().getText().isBlank() ? font.getValue() : font.getEditor().getText());
+            layout.setFontSize(fontSize.getValue()); layout.setLineSpacing(lineSpacing.getValue());
+            layout.setParagraphSpacing(paragraphSpacing.getValue()); layout.setFirstLineIndent(indent.getValue());
+            layout.setMarginTop(top.getValue()); layout.setMarginBottom(bottom.getValue());
+            layout.setMarginLeft(left.getValue()); layout.setMarginRight(right.getValue());
+            layout.setPageNumbers(pageNumbers.isSelected()); layout.setRunningHeader(runningHeader.isSelected());
+            saveProject();
+        });
+    }
+
+    private Spinner<Double> decimalSpinner(double min, double max, double value, double step) {
+        Spinner<Double> spinner = new Spinner<>();
+        spinner.setValueFactory(new SpinnerValueFactory.DoubleSpinnerValueFactory(min, max, value, step));
+        spinner.setEditable(true); spinner.setPrefWidth(150); return spinner;
+    }
+
+    private void exportPdf() {
+        exportFile("Export print-ready PDF", ".pdf", "PDF document", (path) -> BookExporter.exportPdf(project, path));
+    }
+
+    private void exportDocx() {
+        exportFile("Export editable Word document", ".docx", "Word document", (path) -> BookExporter.exportDocx(project, path));
+    }
+
+    private void exportEpub() {
+        exportFile("Export EPUB ebook", ".epub", "EPUB ebook", (path) -> BookExporter.exportEpub(project, path));
+    }
+
+    @FunctionalInterface private interface ExportAction { void export(Path path) throws IOException; }
+
+    private void exportFile(String title, String extension, String description, ExportAction action) {
+        flushCurrentEditor();
+        FileChooser chooser = new FileChooser(); chooser.setTitle(title);
+        chooser.setInitialFileName(safeName(project.getTitle()) + extension);
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(description, "*" + extension));
+        java.io.File selected = chooser.showSaveDialog(stage);
+        if (selected == null) return;
+        Path path = selected.toPath();
+        if (!path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(extension))
+            path = path.resolveSibling(path.getFileName() + extension);
+        try { action.export(path); status.setText("Exported " + description); }
+        catch (Exception ex) { error("Export failed", ex); }
     }
 
     private void exportText() {
