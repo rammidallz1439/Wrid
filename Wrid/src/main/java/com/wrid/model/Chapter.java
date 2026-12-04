@@ -10,6 +10,8 @@ public class Chapter {
     private String htmlContent;
     // Private planning notes are stored with the chapter but are not exported.
     private String notes = "";
+    private String scenePlan = "";
+    private String annotations = "";
 
     public Chapter() { this("New Chapter", ""); }
     public Chapter(String title, String text) { this.title = title; this.text = text; }
@@ -23,5 +25,9 @@ public class Chapter {
     public void setHtmlContent(String htmlContent) { this.htmlContent = htmlContent; }
     public String getNotes() { return notes == null ? "" : notes; }
     public void setNotes(String notes) { this.notes = notes == null ? "" : notes; }
+    public String getScenePlan() { return scenePlan == null ? "" : scenePlan; }
+    public void setScenePlan(String value) { scenePlan = value == null ? "" : value; }
+    public String getAnnotations() { return annotations == null ? "" : annotations; }
+    public void setAnnotations(String value) { annotations = value == null ? "" : value; }
     @Override public String toString() { return title; }
 }

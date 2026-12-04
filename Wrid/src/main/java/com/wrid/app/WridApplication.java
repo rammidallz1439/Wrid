@@ -3,6 +3,7 @@ package com.wrid.app;
 import com.wrid.model.BookProject;
 import com.wrid.model.Chapter;
 import com.wrid.model.BookLayout;
+import com.wrid.model.RevisionSnapshot;
 import com.wrid.export.BookExporter;
 import com.wrid.storage.ProjectStore;
 import javafx.application.Application;
@@ -180,6 +181,9 @@ public class WridApplication extends Application {
         Button navigate = sidebarButton("Go to chapter…"); navigate.setOnAction(e -> showChapterNavigator());
         Button rename = sidebarButton("Rename selected chapter"); rename.setOnAction(e -> renameChapter());
         Button notes = sidebarButton("Chapter notes…"); notes.setOnAction(e -> showChapterNotes());
+        Button scenes = sidebarButton("Scene planner…"); scenes.setOnAction(e -> showScenePlanner());
+        Button annotations = sidebarButton("Comments & annotations…"); annotations.setOnAction(e -> showAnnotations());
+        Button revisions = sidebarButton("Revision snapshots…"); revisions.setOnAction(e -> showRevisionSnapshots());
         Button storyPlanning = sidebarButton("Story planning…"); storyPlanning.setOnAction(e -> showStoryPlanning());
         Button moveUp = sidebarButton("Move chapter up"); moveUp.setOnAction(e -> moveChapter(-1));
         Button moveDown = sidebarButton("Move chapter down"); moveDown.setOnAction(e -> moveChapter(1));
@@ -200,7 +204,7 @@ public class WridApplication extends Application {
         Button copyright = sidebarButton("Copyright page"); copyright.setOnAction(e -> showGeneratedPage("Copyright page"));
         Button contents = sidebarButton("Contents"); contents.setOnAction(e -> showGeneratedPage("Contents"));
         Button back = sidebarButton("Back to welcome"); back.setOnAction(e -> showWelcome());
-        VBox side = new VBox(8, heading, metadata, structure, add, navigate, rename, notes, storyPlanning, moveUp, moveDown, delete, chapterList, pages, titlePage, copyright, contents, new Separator(), back);
+        VBox side = new VBox(8, heading, metadata, structure, add, navigate, rename, notes, storyPlanning, scenes, annotations, revisions, moveUp, moveDown, delete, chapterList, pages, titlePage, copyright, contents, new Separator(), back);
         side.setPadding(new Insets(20, 14, 18, 14)); side.setPrefWidth(245); side.getStyleClass().add("sidebar");
         VBox.setVgrow(chapterList, Priority.ALWAYS);
         return side;
@@ -519,6 +523,69 @@ public class WridApplication extends Application {
             chapter.setNotes(notes.getText());
             refreshChapterListSelection();
             saveProject();
+        });
+    }
+
+    private void showScenePlanner() {
+        Chapter chapter = currentChapter();
+        if (chapter == null) return;
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Scene planner");
+        dialog.setHeaderText("Scenes for “" + chapter.getTitle() + "” — one scene per section");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        TextArea area = planningArea(chapter.getScenePlan(), "Scene 1 — Working title\nPurpose: \nConflict: \nOutcome: \n\nScene 2 — …");
+        area.setPrefSize(680, 420);
+        dialog.getDialogPane().setContent(area);
+        dialog.showAndWait().filter(r -> r == ButtonType.OK).ifPresent(r -> { chapter.setScenePlan(area.getText()); saveProject(); if (status != null) status.setText("Scene plan saved"); });
+    }
+
+    private void showAnnotations() {
+        Chapter chapter = currentChapter();
+        if (chapter == null) return;
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Comments and annotations");
+        dialog.setHeaderText("Private editorial notes for “" + chapter.getTitle() + "”");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        TextArea area = planningArea(chapter.getAnnotations(), "Add revision reminders, questions, continuity checks or editorial comments…");
+        area.setPrefSize(680, 360);
+        dialog.getDialogPane().setContent(area);
+        dialog.showAndWait().filter(r -> r == ButtonType.OK).ifPresent(r -> { chapter.setAnnotations(area.getText()); saveProject(); if (status != null) status.setText("Annotations saved"); });
+    }
+
+    private void showRevisionSnapshots() {
+        Chapter chapter = currentChapter();
+        if (chapter == null || editor == null || !currentPage.isBlank()) return;
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Revision snapshots");
+        dialog.setHeaderText("Save or restore named versions of “" + chapter.getTitle() + "”");
+        ButtonType createType = new ButtonType("Create snapshot", ButtonBar.ButtonData.LEFT);
+        ButtonType restoreType = new ButtonType("Restore selected", ButtonBar.ButtonData.OTHER);
+        dialog.getDialogPane().getButtonTypes().addAll(createType, restoreType, ButtonType.CLOSE);
+        ListView<RevisionSnapshot> list = new ListView<>();
+        list.getItems().setAll(project.getRevisionSnapshots().stream().filter(x -> chapter.getId().equals(x.getChapterId())).toList());
+        list.setPrefSize(620, 300);
+        dialog.getDialogPane().setContent(list);
+        dialog.setResultConverter(button -> button);
+        dialog.showAndWait().ifPresent(result -> {
+            if (result == createType) {
+                TextInputDialog name = new TextInputDialog("Revision " + (project.getRevisionSnapshots().size() + 1));
+                name.setTitle("Create revision snapshot"); name.setHeaderText("Save the current chapter content"); name.setContentText("Snapshot name:");
+                name.showAndWait().filter(v -> !v.isBlank()).ifPresent(v -> {
+                    syncCurrentChapterFromEditor();
+                    RevisionSnapshot snapshot = new RevisionSnapshot(); snapshot.setName(v.trim()); snapshot.setChapterId(chapter.getId()); snapshot.setChapterTitle(chapter.getTitle());
+                    snapshot.setHtmlContent(editor.getHtmlText()); snapshot.setPlainText(plainTextFromHtml(snapshot.getHtmlContent()));
+                    project.getRevisionSnapshots().add(snapshot); saveProject(); showRevisionSnapshots();
+                });
+            } else if (result == restoreType) {
+                RevisionSnapshot selected = list.getSelectionModel().getSelectedItem();
+                if (selected == null) { info("Select a snapshot", "Choose a revision snapshot to restore."); return; }
+                Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Replace the current chapter content with “" + selected.getName() + "”? A snapshot of the current content is recommended first.", ButtonType.YES, ButtonType.NO);
+                confirm.setHeaderText("Restore revision snapshot");
+                if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES) {
+                    editor.setHtmlText(selected.getHtmlContent() == null ? htmlFromPlainText(selected.getPlainText()) : selected.getHtmlContent());
+                    syncCurrentChapterFromEditor(); saveProject(); updateCounts();
+                }
+            }
         });
     }
 
@@ -1146,6 +1213,7 @@ public class WridApplication extends Application {
     private Button primaryButton(String text) { Button b = new Button(text); b.getStyleClass().add("primary-button"); return b; }
     private Button sidebarButton(String text) { Button b = new Button(text); b.getStyleClass().add("sidebar-button"); b.setMaxWidth(Double.MAX_VALUE); b.setAlignment(Pos.CENTER_LEFT); return b; }
     private String safeName(String value) { return value.replaceAll("[^a-zA-Z0-9._-]+", "_"); }
+    private void info(String title, String message) { Alert alert = new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK); alert.setTitle(title); alert.setHeaderText(title); alert.showAndWait(); }
     private void error(String title, Exception ex) {
         Alert alert = new Alert(Alert.AlertType.ERROR, ex.getMessage(), ButtonType.OK); alert.setTitle(title); alert.setHeaderText(title); alert.showAndWait();
     }
