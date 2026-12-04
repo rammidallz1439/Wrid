@@ -14,6 +14,7 @@ import javafx.scene.control.*;
 import javafx.scene.web.HTMLEditor;
 import javafx.scene.web.WebView;
 import javafx.concurrent.Worker;
+import javafx.concurrent.Task;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 import javafx.scene.input.KeyCode;
@@ -26,11 +27,20 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 public class WridApplication extends Application {
+    private static final String DEFAULT_FONT_FAMILY = "Times New Roman";
     private Stage stage;
     private Scene mainScene;
     private BookProject project;
     private Path projectFile;
     private HTMLEditor editor;
+    private ComboBox<String> fontFamilyCombo;
+    private boolean updatingFontDisplay;
+    private int fontComboLookupAttempts;
+    private BorderPane editorRoot;
+    private javafx.scene.Node editorTopBar;
+    private javafx.scene.Node editorSidebar;
+    private javafx.scene.Node editorStatusBar;
+    private boolean focusMode;
     private PauseTransition autosavePause;
     private TextField chapterTitle;
     private Label status;
@@ -107,8 +117,21 @@ public class WridApplication extends Application {
     }
 
     private void showEditor() {
+        fontFamilyCombo = null;
+        fontComboLookupAttempts = 0;
         BorderPane root = new BorderPane(); root.getStyleClass().add("app-root");
-        root.setTop(buildTopBar()); root.setLeft(buildSidebar()); root.setCenter(buildWritingArea()); root.setBottom(buildStatusBar());
+        editorRoot = root;
+        focusMode = false;
+        root.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+            if (focusMode && event.getCode() == KeyCode.ESCAPE) {
+                toggleFocusMode();
+                event.consume();
+            }
+        });
+        editorTopBar = buildTopBar();
+        editorSidebar = buildSidebar();
+        editorStatusBar = buildStatusBar();
+        root.setTop(editorTopBar); root.setLeft(editorSidebar); root.setCenter(buildWritingArea()); root.setBottom(editorStatusBar);
         if (mainScene == null) {
             mainScene = new Scene(root, 1200, 800);
             applyTheme(mainScene);
@@ -133,6 +156,8 @@ public class WridApplication extends Application {
         });
         topBookTitle = book;
         Button findReplace = new Button("Find / Replace"); findReplace.setOnAction(e -> showFindReplace());
+        Button focus = new Button("Focus mode"); focus.setOnAction(e -> toggleFocusMode());
+        Button grammar = new Button("Writing check"); grammar.setOnAction(e -> showGrammarCheck());
         goalButton = new Button("Writing goal"); goalButton.setOnAction(e -> showWritingGoalDialog());
         Button layout = new Button("Book layout"); layout.setOnAction(e -> showLayoutDialog());
         MenuButton export = new MenuButton("Export");
@@ -142,7 +167,7 @@ public class WridApplication extends Application {
         MenuItem txt = new MenuItem("Export as plain text…"); txt.setOnAction(e -> exportText());
         export.getItems().addAll(pdf, docx, epub, new SeparatorMenuItem(), txt);
         Region spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(12, logo, new Separator(), book, spacer, findReplace, goalButton, layout, export, themeButton, save);
+        HBox bar = new HBox(12, logo, new Separator(), book, spacer, findReplace, grammar, goalButton, layout, export, focus, themeButton, save);
         bar.setAlignment(Pos.CENTER_LEFT); bar.setPadding(new Insets(12, 20, 12, 20)); bar.getStyleClass().add("topbar");
         return bar;
     }
@@ -152,14 +177,19 @@ public class WridApplication extends Application {
         Button metadata = sidebarButton("Book details"); metadata.setOnAction(e -> showMetadata());
         Label structure = new Label("MANUSCRIPT"); structure.getStyleClass().add("section-label");
         Button add = sidebarButton("+  Add chapter"); add.setOnAction(e -> addChapter());
+        Button navigate = sidebarButton("Go to chapter…"); navigate.setOnAction(e -> showChapterNavigator());
         Button rename = sidebarButton("Rename selected chapter"); rename.setOnAction(e -> renameChapter());
+        Button notes = sidebarButton("Chapter notes…"); notes.setOnAction(e -> showChapterNotes());
+        Button storyPlanning = sidebarButton("Story planning…"); storyPlanning.setOnAction(e -> showStoryPlanning());
         Button moveUp = sidebarButton("Move chapter up"); moveUp.setOnAction(e -> moveChapter(-1));
         Button moveDown = sidebarButton("Move chapter down"); moveDown.setOnAction(e -> moveChapter(1));
         Button delete = sidebarButton("Delete selected chapter"); delete.setOnAction(e -> deleteChapter());
         chapterList = new ListView<>(); chapterList.getStyleClass().add("chapter-list");
         chapterList.setCellFactory(list -> new ListCell<>() {
             @Override protected void updateItem(Chapter item, boolean empty) {
-                super.updateItem(item, empty); setText(empty || item == null ? null : item.getTitle());
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.getTitle() +
+                        (item.getNotes() == null || item.getNotes().isBlank() ? "" : "   •"));
             }
         });
         chapterList.getSelectionModel().selectedItemProperty().addListener((obs, old, value) -> {
@@ -170,7 +200,7 @@ public class WridApplication extends Application {
         Button copyright = sidebarButton("Copyright page"); copyright.setOnAction(e -> showGeneratedPage("Copyright page"));
         Button contents = sidebarButton("Contents"); contents.setOnAction(e -> showGeneratedPage("Contents"));
         Button back = sidebarButton("Back to welcome"); back.setOnAction(e -> showWelcome());
-        VBox side = new VBox(8, heading, metadata, structure, add, rename, moveUp, moveDown, delete, chapterList, pages, titlePage, copyright, contents, new Separator(), back);
+        VBox side = new VBox(8, heading, metadata, structure, add, navigate, rename, notes, storyPlanning, moveUp, moveDown, delete, chapterList, pages, titlePage, copyright, contents, new Separator(), back);
         side.setPadding(new Insets(20, 14, 18, 14)); side.setPrefWidth(245); side.getStyleClass().add("sidebar");
         VBox.setVgrow(chapterList, Priority.ALWAYS);
         return side;
@@ -195,6 +225,20 @@ public class WridApplication extends Application {
                 showFindReplace(); e.consume();
             } else if (e.isControlDown() && e.getCode() == KeyCode.H) {
                 showFindReplace(); e.consume();
+            } else if (e.isControlDown() && e.isShiftDown() && e.getCode() == KeyCode.G) {
+                showGrammarCheck(); e.consume();
+            } else if (e.isControlDown() && e.getCode() == KeyCode.DIGIT1) {
+                applyParagraphFormat("h1"); e.consume();
+            } else if (e.isControlDown() && e.getCode() == KeyCode.DIGIT2) {
+                applyParagraphFormat("h2"); e.consume();
+            } else if (e.isControlDown() && e.getCode() == KeyCode.DIGIT0) {
+                applyParagraphFormat("p"); e.consume();
+            } else if (e.isControlDown() && e.isAltDown() && e.getCode() == KeyCode.J) {
+                showChapterNavigator(); e.consume();
+            } else if (e.isControlDown() && e.isAltDown() && e.getCode() == KeyCode.UP) {
+                navigateChapter(-1); e.consume();
+            } else if (e.isControlDown() && e.isAltDown() && e.getCode() == KeyCode.DOWN) {
+                navigateChapter(1); e.consume();
             }
         });
         editor.setOnKeyReleased(e -> {
@@ -232,13 +276,10 @@ public class WridApplication extends Application {
     /**
      * Installs keyboard behaviour inside HTMLEditor's actual WebView.
      *
-     * Ctrl+Z is handled in the editable document (including the editor iframe),
-     * because JavaFX Scene key handlers do not reliably receive keys consumed
-     * by WebView's content editor.
-     *
-     * Font type-ahead is attached to the font-family select control itself.
-     * Typing a letter while that dropdown has focus jumps to the first matching
-     * font option and never inserts the letter into manuscript content.
+     * Ctrl+Z and Ctrl+Y are handled in the editable document (including the
+     * editor iframe), because JavaFX Scene key handlers do not reliably receive
+     * keys consumed by WebView's content editor. Font selection changes are
+     * forwarded to the native JavaFX font-family ComboBox.
      */
     private void installWebEditorKeyboardSupport() {
         if (editor == null) return;
@@ -262,118 +303,264 @@ public class WridApplication extends Application {
     }
 
     private void installEditorDocumentScripts(WebView webView) {
-        String script = """
-            (function () {
-              if (window.__wridKeyboardSupportInstalled) return;
-              window.__wridKeyboardSupportInstalled = true;
+        try {
+            locateFontFamilyCombo();
 
-              function installOnDocument(doc) {
-                if (!doc || doc.__wridKeyboardSupportInstalled) return;
-                doc.__wridKeyboardSupportInstalled = true;
+            netscape.javascript.JSObject window = (netscape.javascript.JSObject)
+                    webView.getEngine().executeScript("window");
+            window.setMember("wridFontBridge", new FontSelectionBridge());
 
-                // Undo must operate on the active editable document, not on the
-                // JavaFX Scene. This preserves the editor's native undo stack.
-                doc.addEventListener('keydown', function (event) {
-                  var key = (event.key || '').toLowerCase();
-                  if ((event.ctrlKey || event.metaKey) && key === 'z') {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    try {
-                      doc.execCommand('undo', false, null);
-                    } catch (ignored) { }
-                    return;
+            String script = """
+                (function () {
+                  if (window.__wridFontSyncInstalled) return;
+                  window.__wridFontSyncInstalled = true;
+
+                  function familyOf(node, view) {
+                    if (!node) return '';
+                    var element = node.nodeType === 1 ? node : node.parentElement;
+                    if (!element) return '';
+                    var value = view.getComputedStyle(element).fontFamily || '';
+                    return value.split(',')[0].replace(/[\\\"']/g, '').trim();
                   }
-                  if ((event.ctrlKey || event.metaKey) && key === 'y') {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    try {
-                      doc.execCommand('redo', false, null);
-                    } catch (ignored) { }
+
+                  function cleanFamily(value) {
+                    return (value || '').replace(/[\"']/g, '').split(',')[0].trim();
                   }
-                }, true);
 
-                // The font-family control is a native HTML select in the
-                // HTMLEditor toolbar. Handle keys only while that select owns
-                // focus, so normal manuscript typing remains untouched.
-                var prefix = '';
-                var prefixTimer = null;
-                function attachFontSelect(select) {
-                  if (select.__wridTypeAhead) return;
-                  var options = Array.prototype.slice.call(select.options || []);
-                  if (!options.some(function (o) {
-                    return /^(Arial|Amiri|Calibri|Cambria|Georgia|Times|Verdana|Tahoma|Courier|Palatino|Liberation|Lora)/i.test(o.text.trim());
-                  })) return;
+                  function syncFontFamily(doc) {
+                    try {
+                      var selection = doc.getSelection && doc.getSelection();
+                      if (!selection || selection.rangeCount === 0) return;
+                      var range = selection.getRangeAt(0);
+                      var view = doc.defaultView || window;
+                      var families = [];
 
-                  select.__wridTypeAhead = true;
-                  select.addEventListener('keydown', function (event) {
-                    if (event.ctrlKey || event.altKey || event.metaKey) return;
-                    var key = event.key || '';
-                    if (!/^[a-z0-9]$/i.test(key)) return;
+                      // WebKit's editing command reports the active font at the caret
+                      // and is the same command family used by HTMLEditor's toolbar.
+                      try {
+                        var commandFamily = cleanFamily(doc.queryCommandValue('fontName'));
+                        if (commandFamily && commandFamily.toLowerCase() !== 'mixed') {
+                          families.push(commandFamily);
+                        }
+                      } catch (ignored) { }
 
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-
-                    prefix += key.toLowerCase();
-                    if (prefixTimer) clearTimeout(prefixTimer);
-                    prefixTimer = setTimeout(function () { prefix = ''; }, 900);
-
-                    var list = Array.prototype.slice.call(select.options || []);
-                    var start = Math.max(0, select.selectedIndex + 1);
-                    var match = -1;
-                    for (var i = 0; i < list.length; i++) {
-                      var index = (start + i) % list.length;
-                      if ((list[index].text || '').trim().toLowerCase().startsWith(prefix)) {
-                        match = index;
-                        break;
-                      }
-                    }
-                    if (match < 0 && prefix.length > 1) {
-                      prefix = key.toLowerCase();
-                      for (var j = 0; j < list.length; j++) {
-                        if ((list[j].text || '').trim().toLowerCase().startsWith(prefix)) {
-                          match = j;
-                          break;
+                      if (!selection.isCollapsed) {
+                        families = [];
+                        var root = range.commonAncestorContainer;
+                        if (root.nodeType === 3) root = root.parentNode;
+                        var walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                        var textNode;
+                        while ((textNode = walker.nextNode())) {
+                          if (!textNode.nodeValue || !textNode.nodeValue.trim()) continue;
+                          try { if (!range.intersectsNode(textNode)) continue; }
+                          catch (ignored) { continue; }
+                          var family = familyOf(textNode, view);
+                          if (family && families.indexOf(family) < 0) families.push(family);
+                          if (families.length > 1) break;
                         }
                       }
-                    }
-                    if (match >= 0) {
-                      select.selectedIndex = match;
-                      select.dispatchEvent(new Event('change', { bubbles: true }));
-                    }
-                  }, true);
-                }
 
-                function scan() {
-                  Array.prototype.forEach.call(doc.querySelectorAll('select'), attachFontSelect);
-                }
-                scan();
-                try {
-                  new MutationObserver(scan).observe(doc.documentElement, {
-                    childList: true, subtree: true
+                      if (families.length === 0) {
+                        var fallback = familyOf(range.startContainer, view);
+                        if (!fallback && doc.body) fallback = familyOf(doc.body, view);
+                        if (fallback) families.push(fallback);
+                      }
+                      var bridge = window.wridFontBridge || (window.parent && window.parent.wridFontBridge);
+                      if (bridge && bridge.updateFont) {
+                        if (families.length > 1) bridge.updateFont('', true);
+                        else if (families.length === 1) bridge.updateFont(families[0], false);
+                        else bridge.updateFont('Times New Roman', false);
+                      }
+                    } catch (ignored) { }
+                  }
+
+                  function install(doc) {
+                    if (!doc || doc.__wridFontSyncInstalled) return;
+                    doc.__wridFontSyncInstalled = true;
+                    // HTMLEditor's WebView document is the source of truth. Give
+                    // unformatted/new paragraphs a real Times New Roman default.
+                    try {
+                      if (doc.body) {
+                        var currentFamily = (doc.defaultView || window).getComputedStyle(doc.body).fontFamily || '';
+                        if (!currentFamily || currentFamily.toLowerCase().indexOf('serif') >= 0 || currentFamily.toLowerCase().indexOf('system') >= 0) {
+                          doc.body.style.fontFamily = '"Times New Roman"';
+                        }
+                      }
+                    } catch (ignored) { }
+                    var update = function () { syncFontFamily(doc); };
+                    // Preserve the existing WebView undo/redo handling exactly.
+                    doc.addEventListener('keydown', function (event) {
+                      var key = (event.key || '').toLowerCase();
+                      if ((event.ctrlKey || event.metaKey) && key === 'z') {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        try { doc.execCommand('undo', false, null); } catch (ignored) { }
+                        return;
+                      }
+                      if ((event.ctrlKey || event.metaKey) && key === 'y') {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        try { doc.execCommand('redo', false, null); } catch (ignored) { }
+                      }
+                    }, true);
+                    doc.addEventListener('selectionchange', update);
+                    doc.addEventListener('keyup', update);
+                    doc.addEventListener('mouseup', update);
+                    doc.addEventListener('input', update);
+                    doc.addEventListener('focus', update, true);
+                    doc.__wridSyncFontFamily = update;
+                    Array.prototype.forEach.call(doc.querySelectorAll('iframe'), function(frame) {
+                      try { install(frame.contentDocument); } catch (ignored) { }
+                    });
+                  }
+
+                  install(document);
+                  Array.prototype.forEach.call(document.querySelectorAll('iframe'), function(frame) {
+                    try { install(frame.contentDocument); } catch (ignored) { }
                   });
-                } catch (ignored) { }
-
-                // HTMLEditor may host its editable surface in a same-origin
-                // iframe. Install undo handling there as well.
-                Array.prototype.forEach.call(doc.querySelectorAll('iframe'), function (frame) {
-                  try {
-                    installOnDocument(frame.contentDocument);
-                  } catch (ignored) { }
-                });
-              }
-
-              installOnDocument(document);
-              Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (frame) {
-                try { installOnDocument(frame.contentDocument); } catch (ignored) { }
-              });
-            })();
-            """;
-        try {
+                  window.__wridSyncFontFamily = function () { syncFontFamily(document); };
+                })();
+                """;
             webView.getEngine().executeScript(script);
+            webView.getEngine().executeScript("window.__wridSyncFontFamily && window.__wridSyncFontFamily();");
         } catch (RuntimeException ignored) {
-            // The WebView may still be navigating; its load-worker listener
-            // will invoke this method again when the document is ready.
+            // The WebView can still be navigating; the load listener retries.
         }
+    }
+
+    /** Locate the real native JavaFX font-family ComboBox after HTMLEditor has built its skin. */
+    private void locateFontFamilyCombo() {
+        if (editor == null || fontFamilyCombo != null) return;
+        editor.applyCss();
+        editor.layout();
+        javafx.scene.Node node = editor.lookup(".font-family-menu-button");
+        if (!(node instanceof ComboBox<?>)) node = findNodeWithStyleClass(editor, "font-family-menu-button");
+        if (node instanceof ComboBox<?> combo) {
+            @SuppressWarnings("unchecked") ComboBox<String> typedCombo = (ComboBox<String>) combo;
+            fontFamilyCombo = typedCombo;
+            // Always show the actual editor default when there is no explicit
+            // font at the caret. This is also the default used for new text.
+            if (fontFamilyCombo.getValue() == null || fontFamilyCombo.getValue().isBlank()) {
+                fontFamilyCombo.setValue(DEFAULT_FONT_FAMILY);
+            }
+            // The stock button cell can render blank when the current font is not
+            // one of the preset list values. A value-aware cell displays the actual
+            // selected family without changing the native toolbar or its items.
+            fontFamilyCombo.setButtonCell(new ListCell<>() {
+                @Override protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    String value = item == null || item.isBlank() ? fontFamilyCombo.getValue() : item;
+                    setText(value == null || value.isBlank() ? "Font family" : value);
+                }
+            });
+            refreshFontFamilyDisplay();
+            return;
+        }
+        if (fontComboLookupAttempts++ < 30) {
+            PauseTransition retry = new PauseTransition(Duration.millis(120));
+            retry.setOnFinished(event -> locateFontFamilyCombo());
+            retry.play();
+        }
+    }
+
+    private javafx.scene.Node findNodeWithStyleClass(javafx.scene.Parent parent, String styleClass) {
+        for (javafx.scene.Node child : parent.getChildrenUnmodifiable()) {
+            if (child.getStyleClass().contains(styleClass)) return child;
+            if (child instanceof javafx.scene.Parent nested) {
+                javafx.scene.Node found = findNodeWithStyleClass(nested, styleClass);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Receives the current selection's font family from the editor WebView. */
+    public final class FontSelectionBridge {
+        public void updateFont(String family, boolean mixed) {
+            Platform.runLater(() -> {
+                locateFontFamilyCombo();
+                if (fontFamilyCombo == null || updatingFontDisplay) return;
+                updatingFontDisplay = true;
+                try {
+                    if (mixed) fontFamilyCombo.setValue("Mixed");
+                    else {
+                        String clean = family == null ? "" : family.replace("\\\"", "").replace("\"", "").replace("'", "").trim();
+                        fontFamilyCombo.setValue(clean.isBlank() ? DEFAULT_FONT_FAMILY : clean);
+                    }
+                } finally { updatingFontDisplay = false; }
+            });
+        }
+    }
+
+    private void toggleFocusMode() {
+        if (editorRoot == null) return;
+        focusMode = !focusMode;
+        editorRoot.setTop(focusMode ? null : editorTopBar);
+        editorRoot.setLeft(focusMode ? null : editorSidebar);
+        editorRoot.setBottom(focusMode ? null : editorStatusBar);
+        if (status != null) status.setText(focusMode ? "Focus mode · Press Esc to exit" : "Focus mode closed");
+        if (focusMode && editor != null) editor.requestFocus();
+    }
+
+    private void showChapterNotes() {
+        Chapter chapter = currentChapter();
+        if (chapter == null) return;
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Chapter notes");
+        dialog.setHeaderText("Private notes for “" + chapter.getTitle() + "”");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        TextArea notes = new TextArea(chapter.getNotes() == null ? "" : chapter.getNotes());
+        notes.setPromptText("Research, reminders, scene ideas, character details…");
+        notes.setWrapText(true);
+        notes.setPrefColumnCount(54);
+        notes.setPrefRowCount(14);
+        dialog.getDialogPane().setContent(notes);
+        dialog.showAndWait().filter(result -> result == ButtonType.OK).ifPresent(result -> {
+            chapter.setNotes(notes.getText());
+            refreshChapterListSelection();
+            saveProject();
+        });
+    }
+
+    private void showStoryPlanning() {
+        if (project == null) return;
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Story planning");
+        dialog.setHeaderText("Plan and organise your book");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        TabPane tabs = new TabPane();
+        TextArea outline = planningArea(project.getStoryPlanning().getOutline(), "Acts, parts, plot points and chapter outline…");
+        TextArea characters = planningArea(project.getStoryPlanning().getCharacters(), "Character name, role, appearance, personality, motivation and relationships…");
+        TextArea scenes = planningArea(project.getStoryPlanning().getScenes(), "Scene order, location, point of view, goal, conflict and outcome…");
+        TextArea research = planningArea(project.getStoryPlanning().getResearch(), "Research links, facts, references and ideas…");
+        tabs.getTabs().addAll(
+            planningTab("Outline", outline), planningTab("Characters", characters),
+            planningTab("Scenes", scenes), planningTab("Research", research));
+        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        tabs.setPrefSize(720, 480);
+        dialog.getDialogPane().setContent(tabs);
+        dialog.showAndWait().filter(result -> result == ButtonType.OK).ifPresent(result -> {
+            project.getStoryPlanning().setOutline(outline.getText());
+            project.getStoryPlanning().setCharacters(characters.getText());
+            project.getStoryPlanning().setScenes(scenes.getText());
+            project.getStoryPlanning().setResearch(research.getText());
+            saveProject();
+            if (status != null) status.setText("Story planning saved");
+        });
+    }
+
+    private TextArea planningArea(String value, String prompt) {
+        TextArea area = new TextArea(value == null ? "" : value);
+        area.setPromptText(prompt);
+        area.setWrapText(true);
+        area.setStyle("-fx-font-size: 13px;");
+        return area;
+    }
+
+    private Tab planningTab(String title, TextArea area) {
+        Tab tab = new Tab(title, area);
+        tab.setClosable(false);
+        return tab;
     }
 
     private HBox buildStatusBar() {
@@ -393,14 +580,80 @@ public class WridApplication extends Application {
         chapterTitle.setText(chapter.getTitle());
         String html = chapter.getHtmlContent();
         if (html == null || html.isBlank()) html = htmlFromPlainText(chapter.getText() == null ? "" : chapter.getText());
+        html = applyDefaultFontToHtml(html);
         editor.setHtmlText(html);
+        // Show the defined default immediately; the selection listener replaces
+        // it with the actual family as soon as the caret enters formatted text.
+        if (fontFamilyCombo != null) fontFamilyCombo.setValue(DEFAULT_FONT_FAMILY);
         editor.setDisable(false); chapterTitle.setEditable(true);
         updateCounts(); loadingEditor = false;
+        fontComboLookupAttempts = 0;
+        Platform.runLater(() -> { locateFontFamilyCombo(); refreshFontFamilyDisplay(); });
+    }
+
+    private void refreshFontFamilyDisplay() {
+        if (editor == null) return;
+        locateFontFamilyCombo();
+        javafx.scene.Node node = editor.lookup(".web-view");
+        if (node instanceof WebView webView) {
+            try {
+                webView.getEngine().executeScript("window.__wridSyncFontFamily && window.__wridSyncFontFamily(); Array.prototype.forEach.call(document.querySelectorAll('iframe'), function(f){ try { if(f.contentWindow.__wridSyncFontFamily) f.contentWindow.__wridSyncFontFamily(); } catch(e){} });");
+            } catch (RuntimeException ignored) { }
+        }
     }
 
     private Chapter currentChapter() {
         if (project == null || chapterList == null) return null;
         return chapterList.getSelectionModel().getSelectedItem();
+    }
+
+    private void navigateChapter(int direction) {
+        if (project == null || chapterList == null || project.getChapters().isEmpty()) return;
+        int current = chapterList.getSelectionModel().getSelectedIndex();
+        int target = Math.max(0, Math.min(project.getChapters().size() - 1, current + direction));
+        if (target == current) return;
+        flushCurrentEditor();
+        chapterList.getSelectionModel().select(target);
+        selectChapter(project.getChapters().get(target));
+    }
+
+    private void showChapterNavigator() {
+        if (project == null || project.getChapters().isEmpty()) return;
+        flushCurrentEditor();
+        Dialog<Chapter> dialog = new Dialog<>();
+        dialog.setTitle("Go to chapter");
+        dialog.setHeaderText("Find a chapter in your manuscript");
+        ButtonType openButton = new ButtonType("Open chapter", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(openButton, ButtonType.CANCEL);
+
+        TextField filter = new TextField();
+        filter.setPromptText("Search chapter titles…");
+        ListView<Chapter> results = new ListView<>();
+        results.setPrefSize(420, 300);
+        results.getItems().setAll(project.getChapters());
+        results.getSelectionModel().select(currentChapter());
+        filter.textProperty().addListener((obs, old, value) -> {
+            String query = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+            results.getItems().setAll(project.getChapters().stream()
+                    .filter(ch -> ch.getTitle() != null && ch.getTitle().toLowerCase(java.util.Locale.ROOT).contains(query))
+                    .toList());
+            if (!results.getItems().isEmpty()) results.getSelectionModel().select(0);
+        });
+        results.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && results.getSelectionModel().getSelectedItem() != null) {
+                dialog.setResult(results.getSelectionModel().getSelectedItem());
+                dialog.close();
+            }
+        });
+        dialog.getDialogPane().setContent(new VBox(10, filter, results));
+        dialog.setResultConverter(button -> button == openButton ? results.getSelectionModel().getSelectedItem() : null);
+        dialog.showAndWait().ifPresent(chapter -> {
+            int index = project.getChapters().indexOf(chapter);
+            if (index >= 0) {
+                chapterList.getSelectionModel().select(index);
+                selectChapter(chapter);
+            }
+        });
     }
 
     private void addChapter() {
@@ -529,7 +782,7 @@ public class WridApplication extends Application {
         String r = replacement == null ? "null" : new com.google.gson.Gson().toJson(replacement);
         Object result = webView.getEngine().executeScript("(function(){var q=" + q + ",r=" + r + ";" +
             "var docs=[document];Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){try{docs.push(f.contentDocument)}catch(e){}});" +
-            "for(var i=0;i<docs.length;i++){var d=docs[i],w=d.defaultView||window;try{if(w.find(q,false,false,true,false,false,false)){" +
+            "for(var i=0;i<docs.length;i++){var d=docs[i],w=d.defaultView||window;try{if(w.find(q,false,false,true,false,false,false) || (function(){try{w.getSelection().collapse(d.body,0);return w.find(q,false,false,true,false,false,false)}catch(e){return false}})()){" +
             (replaceCurrent ? "d.execCommand('insertText',false,r);" : "") + "return true;}}catch(e){}}return false;})()");
         return Boolean.TRUE.equals(result);
     }
@@ -544,6 +797,103 @@ public class WridApplication extends Application {
             "var docs=[document];Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){try{docs.push(f.contentDocument)}catch(e){}});" +
             "for(var i=0;i<docs.length;i++){var d=docs[i],w=d.defaultView||window,guard=0;try{while(guard++<10000&&w.find(q,false,false,true,false,false,false)){d.execCommand('insertText',false,r);n++;}}catch(e){}}return n;})() ");
         return result instanceof Number ? ((Number) result).intValue() : 0;
+    }
+
+    private void showGrammarCheck() {
+        if (!currentPage.isBlank() || currentChapter() == null) {
+            new Alert(Alert.AlertType.INFORMATION, "Open a manuscript chapter before checking it.", ButtonType.OK).showAndWait();
+            return;
+        }
+        flushCurrentEditor();
+        Alert consent = new Alert(Alert.AlertType.CONFIRMATION,
+                "Wrid can check spelling and grammar using LanguageTool's online service. The current chapter text will be sent over the internet for analysis. Continue?",
+                ButtonType.CANCEL, ButtonType.OK);
+        consent.setTitle("Online writing check");
+        consent.setHeaderText("Your chapter will be sent to an external service");
+        if (consent.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+
+        String text = plainTextFromHtml(editor.getHtmlText());
+        if (text.isBlank()) {
+            new Alert(Alert.AlertType.INFORMATION, "There is no chapter text to check.", ButtonType.OK).showAndWait();
+            return;
+        }
+        status.setText("Checking spelling and grammar…");
+        Task<java.util.List<GrammarCheckService.Issue>> task = new Task<>() {
+            @Override protected java.util.List<GrammarCheckService.Issue> call() throws Exception {
+                return GrammarCheckService.check(text, "en-GB");
+            }
+        };
+        task.setOnSucceeded(event -> {
+            status.setText("Writing check complete");
+            showGrammarResults(task.getValue());
+        });
+        task.setOnFailed(event -> {
+            status.setText("Writing check failed");
+            Throwable cause = task.getException();
+            new Alert(Alert.AlertType.ERROR,
+                    cause == null ? "The online writing check failed." : cause.getMessage(), ButtonType.OK).showAndWait();
+        });
+        Thread worker = new Thread(task, "wrid-writing-check");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void showGrammarResults(java.util.List<GrammarCheckService.Issue> issues) {
+        if (issues == null || issues.isEmpty()) {
+            new Alert(Alert.AlertType.INFORMATION, "No spelling or grammar suggestions were found.", ButtonType.OK).showAndWait();
+            return;
+        }
+        ListView<GrammarCheckService.Issue> list = new ListView<>();
+        list.getItems().setAll(issues);
+        list.setPrefSize(620, 330);
+        list.setCellFactory(view -> new ListCell<>() {
+            @Override protected void updateItem(GrammarCheckService.Issue item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.toString());
+                setWrapText(true);
+            }
+        });
+        Button apply = new Button("Apply first suggestion");
+        Button close = new Button("Close");
+        apply.setDisable(true);
+        list.getSelectionModel().selectedItemProperty().addListener((obs, old, value) ->
+                apply.setDisable(value == null || value.suggestions().isEmpty()));
+        apply.setOnAction(event -> {
+            GrammarCheckService.Issue issue = list.getSelectionModel().getSelectedItem();
+            if (issue == null || issue.suggestions().isEmpty()) return;
+            String original = new com.google.gson.Gson().toJson(issue.original());
+            String replacement = new com.google.gson.Gson().toJson(issue.suggestions().get(0));
+            javafx.scene.Node node = editor.lookup(".web-view");
+            if (node instanceof WebView webView) {
+                Object replaced = webView.getEngine().executeScript("(function(){var q=" + original + ",r=" + replacement + ";var docs=[document];Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){try{docs.push(f.contentDocument)}catch(e){}});for(var i=0;i<docs.length;i++){var d=docs[i],w=d.defaultView||window;try{if(w.find(q,false,false,true,false,false,false)){d.execCommand('insertText',false,r);return true;}}catch(e){}}return false;})()");
+                if (Boolean.TRUE.equals(replaced)) {
+                    syncCurrentChapterFromEditor(); updateCounts(); scheduleSave();
+                    list.getItems().remove(issue);
+                    if (list.getItems().isEmpty()) { ((javafx.stage.Stage) list.getScene().getWindow()).close(); }
+                } else {
+                    new Alert(Alert.AlertType.INFORMATION, "Could not locate that exact text in the editor. You can correct it manually using the suggestion.", ButtonType.OK).showAndWait();
+                }
+            }
+        });
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.setTitle("Writing suggestions");
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        HBox actions = new HBox(10, apply, close);
+        close.setOnAction(e -> dialog.close());
+        VBox content = new VBox(10, new Label(issues.size() + " suggestions found. Select an item to review it."), list, actions);
+        content.setPadding(new Insets(12));
+        dialog.getDialogPane().setContent(content);
+        dialog.show();
+    }
+
+    private void applyParagraphFormat(String tag) {
+        if (editor == null || !currentPage.isBlank()) return;
+        javafx.scene.Node node = editor.lookup(".web-view");
+        if (node instanceof WebView webView) {
+            String jsonTag = new com.google.gson.Gson().toJson(tag);
+            webView.getEngine().executeScript("(function(){var tag=" + jsonTag + ";var docs=[document];Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){try{docs.push(f.contentDocument)}catch(e){}});for(var i=0;i<docs.length;i++){try{docs[i].execCommand('formatBlock',false,tag)}catch(e){}}})()");
+            syncCurrentChapterFromEditor(); scheduleSave();
+        }
     }
 
     private void showWritingGoalDialog() {
@@ -697,6 +1047,29 @@ public class WridApplication extends Application {
         String html = editor.getHtmlText();
         currentChapter().setHtmlContent(html);
         currentChapter().setText(plainTextFromHtml(html));
+    }
+
+    private String applyDefaultFontToHtml(String html) {
+        if (html == null || html.isBlank()) {
+            return "<html><body style=\"font-family:'Times New Roman';\"></body></html>";
+        }
+        java.util.regex.Matcher body = java.util.regex.Pattern.compile("(?i)<body\\b([^>]*)>").matcher(html);
+        if (!body.find()) {
+            return "<html><body style=\"font-family:'Times New Roman';\">" + html + "</body></html>";
+        }
+        String attributes = body.group(1);
+        java.util.regex.Matcher style = java.util.regex.Pattern.compile("(?i)style\\s*=\\s*([\"'])(.*?)\\1").matcher(attributes);
+        String replacement;
+        if (style.find()) {
+            String styleValue = style.group(2);
+            if (styleValue.toLowerCase(java.util.Locale.ROOT).contains("font-family")) return html;
+            String updatedStyle = styleValue + "; font-family:'Times New Roman';";
+            String updatedAttributes = attributes.substring(0, style.start()) + "style=\"" + updatedStyle + "\"" + attributes.substring(style.end());
+            replacement = "<body" + updatedAttributes + ">";
+        } else {
+            replacement = "<body" + attributes + " style=\"font-family:'Times New Roman';\">";
+        }
+        return html.substring(0, body.start()) + replacement + html.substring(body.end());
     }
 
     private String htmlFromPlainText(String text) {

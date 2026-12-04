@@ -8,6 +8,8 @@ public class Chapter {
     private String text;
     // Rich HTML content preserves bold, italic, underline and paragraph formatting.
     private String htmlContent;
+    // Private planning notes are stored with the chapter but are not exported.
+    private String notes = "";
 
     public Chapter() { this("New Chapter", ""); }
     public Chapter(String title, String text) { this.title = title; this.text = text; }
@@ -19,5 +21,7 @@ public class Chapter {
     public void setText(String text) { this.text = text; }
     public String getHtmlContent() { return htmlContent; }
     public void setHtmlContent(String htmlContent) { this.htmlContent = htmlContent; }
+    public String getNotes() { return notes == null ? "" : notes; }
+    public void setNotes(String notes) { this.notes = notes == null ? "" : notes; }
     @Override public String toString() { return title; }
 }

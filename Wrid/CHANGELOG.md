@@ -1,5 +1,9 @@
 # Changelog
 
+See the version-specific changelog files for updates.
+
+# Changelog
+
 ## 0.4.0 — Book Formatting & Publishing
 - Added persistent book layout preferences for page size, margins, body font, font size, line spacing, paragraph spacing and first-line indentation.
 - Added optional page numbers and running book-title headers to PDF output.
