@@ -1,0 +1,5 @@
+Copyright (c) 2026 Wrid contributors.
+
+This project source is provided to the recipient for evaluation, modification,
+and personal use. Third-party dependencies retain their respective licences.
+This notice does not grant rights to third-party libraries or trademarks.

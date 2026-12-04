@@ -31,3 +31,16 @@
     -fx-font-size: 11px;
     -fx-font-weight: bold;
 }
+
+
+/* Chapter switcher beside the manuscript heading */
+.chapter-switcher {
+    -fx-font-size: 14px;
+    -fx-min-height: 38px;
+    -fx-pref-height: 38px;
+    -fx-background-radius: 7px;
+    -fx-border-radius: 7px;
+}
+.chapter-switcher .list-cell {
+    -fx-padding: 7 10;
+}

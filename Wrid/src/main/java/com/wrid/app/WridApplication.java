@@ -53,6 +53,8 @@ public class WridApplication extends Application {
     private Button goalButton;
     private Button themeButton;
     private ListView<Chapter> chapterList;
+    private ComboBox<Chapter> chapterSelector;
+    private boolean changingChapterSelection;
     private boolean dark = true;
     private boolean loadingEditor;
     private String currentPage = "";
@@ -142,7 +144,13 @@ public class WridApplication extends Application {
             applyTheme(mainScene);
         }
         stage.setTitle(project.getTitle() + " — Wrid");
-        refreshChapterList(); selectChapter(project.getChapters().get(0)); updateCounts();
+        if (project.getChapters().isEmpty()) {
+            project.getChapters().add(new Chapter("Chapter 1", ""));
+        }
+        refreshChapterList();
+        chapterList.getSelectionModel().select(0);
+        selectChapter(project.getChapters().get(0));
+        updateCounts();
     }
 
     private HBox buildTopBar() {
@@ -197,7 +205,13 @@ public class WridApplication extends Application {
             }
         });
         chapterList.getSelectionModel().selectedItemProperty().addListener((obs, old, value) -> {
-            if (value != null && !loadingEditor) selectChapter(value);
+            if (value != null && !loadingEditor && !changingChapterSelection) {
+                if (old != null && currentPage.isBlank() && editor != null) {
+                    syncChapterFromEditor(old);
+                    old.setTitle(chapterTitle.getText());
+                }
+                selectChapter(value);
+            }
         });
         Label pages = new Label("BOOK PAGES"); pages.getStyleClass().add("section-label");
         Button titlePage = sidebarButton("Title page"); titlePage.setOnAction(e -> showGeneratedPage("Title page"));
@@ -217,6 +231,30 @@ public class WridApplication extends Application {
         chapterTitle.textProperty().addListener((obs, old, value) -> {
             if (!loadingEditor && currentChapter() != null) { currentChapter().setTitle(value); refreshChapterListSelection(); scheduleSave(); }
         });
+
+        chapterSelector = new ComboBox<>();
+        chapterSelector.getStyleClass().add("chapter-switcher");
+        chapterSelector.setPromptText("Select chapter");
+        chapterSelector.setMaxWidth(280);
+        chapterSelector.setCellFactory(list -> new ListCell<>() {
+            @Override protected void updateItem(Chapter item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.getTitle());
+            }
+        });
+        chapterSelector.setButtonCell(new ListCell<>() {
+            @Override protected void updateItem(Chapter item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "Select chapter" : item.getTitle());
+            }
+        });
+        chapterSelector.getSelectionModel().selectedItemProperty().addListener((obs, old, value) -> {
+            if (value != null && !loadingEditor && !changingChapterSelection && value != currentChapter()) {
+                flushCurrentEditor();
+                selectChapter(value);
+            }
+        });
+
         editor = new HTMLEditor();
         editor.setPrefHeight(600);
         editor.getStyleClass().add("manuscript-editor");
@@ -271,7 +309,10 @@ public class WridApplication extends Application {
         // Install WebView-level keyboard handling after JavaFX has created its
         // internal editor document and toolbar.
         Platform.runLater(this::installWebEditorKeyboardSupport);
-        VBox area = new VBox(14, mode, chapterTitle, editor, hint);
+        HBox chapterHeading = new HBox(14, chapterTitle, chapterSelector);
+        chapterHeading.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(chapterTitle, Priority.ALWAYS);
+        VBox area = new VBox(14, mode, chapterHeading, editor, hint);
         area.setPadding(new Insets(34, 7, 22, 42)); area.getStyleClass().add("writing-area");
         VBox.setVgrow(editor, Priority.ALWAYS);
         return area;
@@ -643,7 +684,18 @@ public class WridApplication extends Application {
 
     private void selectChapter(Chapter chapter) {
         if (chapter == null || editor == null) return;
-        loadingEditor = true; currentPage = "";
+        changingChapterSelection = true;
+        loadingEditor = true;
+        currentPage = "";
+        if (chapterList != null && chapterList.getSelectionModel().getSelectedItem() != chapter) {
+            chapterList.getSelectionModel().select(chapter);
+        }
+        if (chapterSelector != null) {
+            if (!chapterSelector.getItems().contains(chapter)) {
+                chapterSelector.getItems().setAll(project.getChapters());
+            }
+            chapterSelector.getSelectionModel().select(chapter);
+        }
         chapterTitle.setText(chapter.getTitle());
         String html = chapter.getHtmlContent();
         if (html == null || html.isBlank()) html = htmlFromPlainText(chapter.getText() == null ? "" : chapter.getText());
@@ -652,8 +704,11 @@ public class WridApplication extends Application {
         // Show the defined default immediately; the selection listener replaces
         // it with the actual family as soon as the caret enters formatted text.
         if (fontFamilyCombo != null) fontFamilyCombo.setValue(DEFAULT_FONT_FAMILY);
-        editor.setDisable(false); chapterTitle.setEditable(true);
-        updateCounts(); loadingEditor = false;
+        editor.setDisable(false);
+        chapterTitle.setEditable(true);
+        updateCounts();
+        loadingEditor = false;
+        changingChapterSelection = false;
         fontComboLookupAttempts = 0;
         Platform.runLater(() -> { locateFontFamilyCombo(); refreshFontFamilyDisplay(); });
     }
@@ -777,12 +832,24 @@ public class WridApplication extends Application {
     }
 
     private void refreshChapterList() {
-        if (chapterList == null) return;
-        chapterList.getItems().setAll(project.getChapters());
+        if (chapterList != null) chapterList.getItems().setAll(project.getChapters());
+        if (chapterSelector != null) chapterSelector.getItems().setAll(project.getChapters());
     }
 
     private void refreshChapterListSelection() {
         if (chapterList != null) chapterList.refresh();
+        if (chapterSelector != null) {
+            // ComboBox has no refresh() method. Replacing its items refreshes
+            // the displayed chapter names after a rename, while preserving the
+            // currently selected chapter without triggering a chapter switch.
+            Chapter selected = currentChapter();
+            changingChapterSelection = true;
+            chapterSelector.getItems().setAll(project.getChapters());
+            if (selected != null) {
+                chapterSelector.getSelectionModel().select(selected);
+            }
+            changingChapterSelection = false;
+        }
     }
 
     private void showGeneratedPage(String page) {
@@ -1110,10 +1177,14 @@ public class WridApplication extends Application {
     }
 
     private void syncCurrentChapterFromEditor() {
-        if (currentChapter() == null || editor == null) return;
+        syncChapterFromEditor(currentChapter());
+    }
+
+    private void syncChapterFromEditor(Chapter chapter) {
+        if (chapter == null || editor == null) return;
         String html = editor.getHtmlText();
-        currentChapter().setHtmlContent(html);
-        currentChapter().setText(plainTextFromHtml(html));
+        chapter.setHtmlContent(html);
+        chapter.setText(plainTextFromHtml(html));
     }
 
     private String applyDefaultFontToHtml(String html) {
