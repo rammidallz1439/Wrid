@@ -1,6 +1,6 @@
 ﻿#
 
-# Wrid â€” Novel Writing Studio
+# Wrid. Novel Writing Studio
 
 Wrid is a desktop writing application designed to help novelists organise, write, plan, and export their manuscripts in one place.
 
