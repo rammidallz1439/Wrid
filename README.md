@@ -115,19 +115,17 @@ build/installer/
 
 ## Project Structure
 
-```text
 Wrid/
-â”œâ”€â”€ gradle/
-â”œâ”€â”€ packaging/
-â”œâ”€â”€ scripts/
-â”œâ”€â”€ src/
-â”‚   â”œâ”€â”€ main/
-â”‚   â””â”€â”€ test/
-â”œâ”€â”€ build.gradle.kts
-â”œâ”€â”€ settings.gradle.kts
-â”œâ”€â”€ gradlew
-â””â”€â”€ gradlew.bat
-```
+|-- gradle/
+|-- packaging/
+|-- scripts/
+|-- src/
+| |-- main/
+| `-- test/
+|-- build.gradle.kts
+|-- settings.gradle.kts
+|-- gradlew
+`-- gradlew.bat
 
 ## Roadmap
 
