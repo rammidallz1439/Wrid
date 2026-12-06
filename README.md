@@ -148,6 +148,6 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes.
 
 ## Licence
 
-Wrid is licensed under the Apache License, Version 2.0.
+Wrid's own source code is licensed under the Apache License, Version 2.0. This does not change the licences of third-party components distributed with the application.
 
-See the [LICENSE](LICENSE) file for details.
+See [LICENSE](LICENSE) for Wrid's licence, [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party attributions, and [LGPL-2.1-DISTRIBUTION.md](LGPL-2.1-DISTRIBUTION.md) for information about the LGPL-covered JavaFX WebKit components and their distribution.
