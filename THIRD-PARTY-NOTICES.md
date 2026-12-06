@@ -80,7 +80,9 @@ WebKit source repository:
 
 https://github.com/openjdk/jfx
 
-The corresponding source code, applicable licence texts, copyright notices and other required materials must be made available in accordance with the licences governing the distributed WebKit components.
+The GNU LGPL 2.1 licence text is included at [LICENSES/LGPL-2.1.txt](LICENSES/LGPL-2.1.txt). Additional information about the OpenJFX source snapshot, LGPL-covered components, and the requirements that must be verified for the Windows distribution is documented in [LGPL-2.1-DISTRIBUTION.md](LGPL-2.1-DISTRIBUTION.md).
+
+The OpenJFX source snapshot is also provided as a separate asset on the Wrid 1.0.0 GitHub release. See the distribution document for its revision identifier and the important limitation that exact binary build provenance and the replacement/relinking workflow have not yet been independently verified.
 
 ## 5. Eclipse Temurin Runtime
 
